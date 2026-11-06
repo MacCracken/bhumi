@@ -4,6 +4,95 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-06
+
+No source change and no API change. `dist/bhumi.cyr` differs from 1.5.0 only in its version line and
+`dist/bhumi.deps` is unchanged, so a consumer can take it without moving its own pin.
+
+### Changed
+
+- **Toolchain `6.7.9` → `6.7.18`.** `src/`, `programs/`, `tests/` and `fuzz/` are untouched.
+- **`lib/` re-synced to the 6.7.18 stdlib** (`cyrius lib sync --full`) and verified byte-identical to
+  the installed snapshot: 113 files, 66 changed and none new. `cyrius.lock` is re-locked with it. Eight
+  of the twelve folded distlibs move, and all twelve now match the newest tag in their sibling repos:
+
+  | Lib | 1.5.0 | 1.5.1 |
+  |---|---|---|
+  | sigil | 3.13.11 | 3.13.15 |
+  | sankoch | 2.8.3 | 2.8.9 |
+  | patra | 1.16.0 | 1.16.6 |
+  | sakshi | 2.5.8 | 2.5.10 |
+  | sandhi | 1.10.9 | 1.13.7 |
+  | bayan | 1.5.13 | 1.11.1 |
+  | yukti | 2.3.16 | 2.3.18 |
+  | yantra | 1.0.10 | 1.0.11 |
+  | mabda | 4.2.0 | 4.2.0 |
+  | niyama | 1.1.0 | 1.1.0 |
+  | ganita | 1.2.15 | 1.2.15 |
+  | vani | 1.2.10 | 1.2.10 |
+
+  Nothing bhumi builds includes any of them.
+
+### Testing
+
+- At 6.7.18: `cyrius test` **337/337** (unchanged) and `cyrius test --aarch64` (qemu-aarch64)
+  **337/337**, `cyrius fuzz` passes, `distlib --check` is current, `scripts/api-surface.sh` finds all
+  71 functions and 16 constants, `cyrius deps --verify` reports 113 verified and 0 failed, and
+  `diff -r lib ~/.cyrius/versions/6.7.18/lib` prints nothing. All six programs build for Linux and for
+  `--aarch64`, and the five CI programs for `--agnos`, with no warnings. `smoke` runs on x86_64 and
+  under qemu-aarch64, and `seat-demo` on x86_64. `cyrius fmt --check` is clean.
+- **6.7.10–6.7.18's behaviour changes were reviewed against what bhumi uses.** bhumi has no structs,
+  generics, floats, methods, tuples or `asm`, which rules out nearly all of them. Those that touch its
+  surface:
+  - `include` lines with text after the file name, and `enum` members with no separator, are refused
+    now. Neither fires: a trailing comment is accepted, and every enum compiles.
+  - `&x` is a byte pointer (6.7.11). bhumi's arithmetic does not move: a probe of `&x + n`, `n + &x`
+    and `load8` through both gives the same results at 6.7.9 and 6.7.18, on x86_64 and aarch64.
+  - `cyrius tests` is removed. CI calls `cyrius test`.
+  - ⚠ The review covered the 8 per-release lists (each entry's lead, and in full those touching this
+    surface) and every `⚠` / `⛔` line naming a tool or a bhumi stdlib leaf. The roughly 45,800-line
+    range was not read line by line.
+- **The agnos ABI is unchanged.** `lib/syscalls_x86_64_agnos.cyr` moves by 213 lines: new wrappers for
+  #109–#111, which bhumi does not call, and a tighter socket-fd check. `fbinfo#38`, `blit#39`,
+  `kbscan#42` and `ptrscan#98` keep their numbers there and in the agnos 1.57.17 kernel's own record,
+  and disassembling `backend-demo-agnos` shows each issued once on both toolchains.
+- **The aarch64 fix was re-proven at this pin.** The suite built with 6.7.18 and run under
+  `qemu-aarch64 -strace` shows `pwrite64(4, …, 4, 8) = 4`, `pread64(4, …, 4, 8) = 4` and
+  `ioctl(3, FBIOGET_VSCREENINFO, …) = 0`.
+- **The bundle stands alone.** A program that includes only `dist/bhumi.cyr`, with `[deps].stdlib`
+  empty, builds for x86_64, aarch64 and agnos, and passes a pixel round trip on x86_64 and under
+  qemu-aarch64. The agnos build was not run.
+- **aethersafha takes it unchanged.** On a scratch copy at its own 6.6.11 pin, with 1.5.1 resolved
+  through its `path` dep, the x86_64 binary is **byte-identical** to the one built from tag 1.4.5
+  (4,288,584 B), and `cyrius test` passes 33/33 files with the same per-file results. Its `--agnos`
+  build is identical to the one against 1.4.6. ⚠ Other consumer pins were not tested.
+- ⚠ `cyrius audit` still exits 1 with the same two findings: 56 undocumented public fns and 5 lint
+  warnings. Neither is a CI gate here.
+- Binaries grow **4.1 KB on x86_64**, **4.2 KB on `--agnos`** and 24 to 32 B on aarch64. On x86_64 that
+  is unreachable stdlib: with `CYRIUS_DCE=1`, `backend-demo` goes 44,160 → 44,184 B.
+  ⚠ **agnos's growth is not, and it is mostly not code either.** There `backend-demo` goes
+  34,832 → 39,072 B with DCE on, but the segment table shows only **+616 B of text and +144 B of
+  data**. Text crossed `0x7000`, which moved the data segment out one page, so the other ~3.5 KB is
+  padding.
+
+### Performance
+
+Toolchain-only, with one small real gain. Twenty interleaved rounds per side on one host, tag 1.5.0 at
+6.7.9 against this tree at 6.7.18; medians:
+
+| Benchmark | 6.7.9 | 6.7.18 | Δ |
+|---|---:|---:|---:|
+| `pattern_bars` 1280x720 | 22.033 ms | 22.052 ms | noise |
+| `pattern_xor` 1280x720 | 19.056 ms | 19.058 ms | noise |
+| `fb_clear` 1280x720 | 963.859 µs | 962.128 µs | noise |
+| `fb_set` | 13 ns | 13 ns | none |
+| `kbd_diff` | 55.008 ns | 54.026 ns | **−1.8%** |
+| `seat_can` | 9 ns | 9 ns | none |
+
+`kbd_diff` is the one row that moved. Its ranges overlap (53.6–55.8 and 52.0–54.7 ns), but 6.7.18 was
+slower in only 1 of the 20 pairs, against 8 to 14 on the other rows. Its figures come from the bench's
+`[per op in ps: …]` lines, because the ns line rounds the change away. The cause was not traced.
+
 ## [1.5.0] - 2026-11-06
 
 A minor bump with no source change and no API change. `dist/bhumi.cyr` differs from 1.4.6 only in its
