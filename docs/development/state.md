@@ -5,6 +5,16 @@
 
 ## Version
 
+**1.4.6** (2026-11-06) — Toolchain **6.6.6 → 6.6.20**, and `lib/` re-synced to the 6.6.20 snapshot
+(`cyrius lib sync --full`, byte-identical, 113 files). No source change. `dist/bhumi.cyr` gains only
+6.6.18's `# Requires` block, and `dist/bhumi.deps` goes **10 → 3** leaves (`alloc`, `syscalls`,
+`fnptr`). aethersafha builds byte-identical against it at its own 6.6.11 pin. ⚠ A consumer that got
+`string`/`fmt`/`io`/`vec`/`str`/`assert`/`bench` only through this sidecar must now declare them.
+⚠ Tag 1.4.5 sits on `21ca348`, so the aarch64 `pwrite64`/`pread64` fix and the comment cleanup shipped
+under that tag; 1.4.6's CHANGELOG section is the first to name them. 337/337 on x86_64 and aarch64, and
+the benches show no measurable change. aarch64 binaries shrink ~130 KB; x86_64 grow 22–26 KB and agnos
+35–39 KB, nearly all of it unreachable stdlib.
+
 **1.4.5** (2026-09-26) — Toolchain **6.6.2 → 6.6.6**, and `lib/` re-synced to the 6.6.6 snapshot
 (`cyrius lib sync --full`, byte-identical, 111 files). No source change: `dist/bhumi.cyr` differs from
 1.4.4 only in its version line, so a consumer can take it without moving its own pin. ⚠ 1.4.2 and 1.4.4
@@ -65,14 +75,19 @@ lags its own repo by five versions is read as current by the next session; refre
 
 ## Toolchain
 
-- **Cyrius pin**: `6.6.6` (in `cyrius.cyml [package].cyrius`), matching the active toolchain.
+- **Cyrius pin**: `6.6.20` (in `cyrius.cyml [package].cyrius`). The `cyrius` driver dispatches to the
+  pin inside this repo, whatever `~/.cyrius/current` says.
   ⚠ Was recorded here as `6.3.34` while the manifest said `6.5.13` and `cycc` was `6.5.20` — three
   different answers to one question. **Read the manifest, not this line**, and re-sync both at a cut.
   ⚠ It then said `6.5.20` through two more bumps, while the manifest reached `6.6.2`.
-- `cyrius lib sync --full` is required after a pin bump (111-file snapshot at 6.6.6).
+- `cyrius lib sync --full` is required after a pin bump (113-file snapshot at 6.6.20), and it runs
+  BEFORE `deps` / `build`. It also rewrites `cyrius.lock` (since 6.6.17), which is tracked as in the
+  sibling repos.
   ⛔ **Skipping it is silent in CI.** 1.4.2 and 1.4.4 did, and twelve folds fell behind the pinned
   snapshot. The tell is `warning: ./lib/ shadows version-pinned …` on any build; the check is
   `diff -r lib ~/.cyrius/versions/<pin>/lib`, which must print nothing.
+- `cyrius distlib --all` follows it. ⚠ CI runs `cyrius distlib` but never `--check`, so a stale
+  committed bundle does not fail there; run `cyrius distlib --check` by hand at a cut.
 - **`[deps].stdlib` is unchanged by the Linux arm** — `sys_open`/`sys_read`/`sys_close`/`sys_ioctl`
   come from `syscalls`, already declared. `pwrite64` has no stdlib name, so its per-arch number comes
   from `src/scanout.cyr`'s pure `_bhumi_lx_nr_pwrite64` table. ⛔ `lib/mmap.cyr` is deliberately NOT
@@ -172,7 +187,7 @@ DRM/KMS as a second backend, evdev input, and a Linux seat notion — is tracked
 
 - `tests/bhumi.tcyr` — primary suite: smoke + `output` / `pattern` / `scanout` /
   `input` / `kbscan` / `ptrscan` / `seat` / `backend` + the Linux fbdev arm's pure half + edge cases
-  (**325 assertions** at 1.4.5, passes on `cyrius test`). ⛔ **No test may call `bhumi_output_present`
+  (**337 assertions** at 1.4.6, passes on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
   with a real fb** — on Linux that writes to the physical display; the suite asserts the seat gate
   predicate instead, and a before/after `dd` of `/dev/fb0` confirms `cyrius test` leaves it
   byte-identical. Source-includes `src/main.cyr` (see
@@ -193,10 +208,13 @@ Direct (declared in `cyrius.cyml`):
 
 - stdlib — string, fmt, alloc, io, vec, str, syscalls, assert, bench, fnptr
 
+The bundle itself needs less: `dist/bhumi.deps` lists `alloc`, `syscalls` and `fnptr`, compile-verified
+by `cyrius distlib`. The other seven serve the in-tree programs, tests and benches.
+
 ## Consumers
 
-**aethersafha 0.16.25** (compositor; takes bhumi **tag 1.4.4** via `[deps.bhumi]` → `dist/bhumi.cyr`, on
-its own cyrius pin 6.6.2; was recorded here as 0.1.0, then 0.13.1) — wired: instantiates bhumi as its platform
+**aethersafha 0.17.7** (compositor; takes bhumi **tag 1.4.5** via `[deps.bhumi]` → `dist/bhumi.cyr`, on
+its own cyrius pin 6.6.11; was recorded here as 0.1.0, then 0.13.1, then 0.16.25) — wired: instantiates bhumi as its platform
 backend (output/input/seat) via `bhumi_backend_open` and drives a frame loop
 through the single handle. The first live downstream consumer; closed the last
 v1.0 criterion.

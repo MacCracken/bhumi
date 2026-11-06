@@ -4,6 +4,91 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-11-06
+
+⚠ **In code, this is tag `1.4.5` plus a toolchain move.** That tag sits on `21ca348`, the same commit
+that added the two *Fixed* sections below under `[Unreleased]`, so those fixes already reached
+consumers as 1.4.5 (aethersafha's lock pins that commit). This is the first section to name them.
+In those two sections, "1.4.5" means the tree before `21ca348`.
+
+### Changed
+
+- **Toolchain `6.6.6` → `6.6.20`.** No source change: `src/`, `programs/`, `tests/` and `fuzz/` are
+  untouched.
+- **`lib/` re-synced to the 6.6.20 stdlib** (`cyrius lib sync --full`) and verified byte-identical to
+  the installed snapshot: 113 files, 96 changed and 2 new (`poison`, `tls_hostid`). The folded
+  distlibs move to the tags the 6.6.20 snapshot carries:
+
+  | Lib | 1.4.5 | 1.4.6 |
+  |---|---|---|
+  | sigil | 3.12.18 | 3.13.10 |
+  | sankoch | 2.8.0 | 2.8.1 |
+  | patra | 1.14.3 | 1.15.2 |
+  | sakshi | 2.5.2 | 2.5.7 |
+  | sandhi | 1.9.17 | 1.10.8 |
+  | bayan | 1.5.6 | 1.5.12 |
+  | mabda | 4.1.4 | 4.1.7 |
+  | yukti | 2.3.11 | 2.3.15 |
+  | niyama | 1.0.11 | 1.0.13 |
+  | ganita | 1.2.6 | 1.2.14 |
+  | vani | 1.2.5 | 1.2.9 |
+  | yantra | 1.0.5 | 1.0.8 |
+
+- **`dist/bhumi.cyr` gains a `# Requires` block, and `dist/bhumi.deps` goes from 10 leaves to 3**
+  (`alloc`, `syscalls`, `fnptr`). Cyrius 6.6.18 makes every bundle raw-includable and derives the
+  sidecar by compiling it, and `distlib --check` reads an older bundle as STALE. Apart from the
+  version line, the three `include` lines are the bundle's only change. The other seven leaves
+  (`string`, `fmt`, `io`, `vec`, `str`, `assert`, `bench`) were never needed by the bundle, only by
+  the in-tree programs, tests and benches, so `[deps].stdlib` keeps all ten.
+  ⚠ **A consumer that got one of those seven only through this sidecar loses it on taking 1.4.6**
+  and must declare it. aethersafha declares all ten itself.
+- **`cyrius.lock` is new here.** `lib sync` writes it since cyrius 6.6.17, so `deps --verify` holds
+  after a pin move (113 rows). The sibling repos track theirs.
+
+### Testing
+
+- At 6.6.20: `cyrius test` **337/337** (unchanged) and `cyrius test --aarch64` (qemu-aarch64)
+  **337/337**, `cyrius fuzz` passes, `distlib --check` is current, `scripts/api-surface.sh` finds all
+  71 functions and 16 constants, `cyrius deps --verify` reports 113 verified and 0 failed, and
+  `diff -r lib ~/.cyrius/versions/6.6.20/lib` prints nothing. All six programs build for Linux and
+  for `--aarch64`, and the five CI programs for `--agnos`, with no warnings. `smoke` runs on x86_64
+  and under qemu-aarch64, and `seat-demo` on x86_64. `cyrius fmt --check` is clean.
+- **The aarch64 fix was re-proven at this pin.** 6.6.18 reworked ESYSXLAT: literal numbers fold at
+  compile time, and variable ones call one shared stub. bhumi's `pwrite64` / `pread64` numbers are
+  variables, so they moved onto that stub. The suite built with 6.6.20 and run under
+  `qemu-aarch64 -strace` still shows `pwrite64(4, …, 4, 8) = 4`, `pread64(4, …, 4, 8) = 4` and
+  `ioctl(3, FBIOGET_VSCREENINFO, …) = 0`.
+- **The bundle stands alone.** A program that includes only `dist/bhumi.cyr`, with `[deps].stdlib`
+  empty, builds for x86_64, aarch64 and agnos, and passes a pixel round trip on x86_64 and under
+  qemu-aarch64. The agnos build was not run.
+- **aethersafha takes it unchanged.** On a scratch copy at its own 6.6.11 pin, with 1.4.6 resolved
+  through its `path` dep, the x86_64 binary is **byte-identical** to the one built from tag 1.4.5
+  (4,288,584 B), because the bundle moved only by a comment and three includes the consumer already
+  has. `cyrius test` passes 33/33 files both ways, and the `--agnos` build compiles. ⚠ Older consumer
+  pins were not tested.
+- ⚠ `cyrius audit` still exits 1 with the same two findings as at 6.6.6: 56 undocumented public fns
+  and 5 lint warnings. Neither is a CI gate here.
+- Binaries **shrink 129.8 KB on aarch64**, from the ESYSXLAT rework, and grow **21.8 to 25.9 KB on
+  x86_64** and **34.6 to 38.7 KB on `--agnos`**. With DCE off (the default) nearly all of that growth
+  is unreachable stdlib: with `CYRIUS_DCE=1`, `backend-demo` goes 42,848 → 44,160 B (host) and
+  33,024 → 34,816 B (`--agnos`).
+
+### Performance
+
+Toolchain-only, with no measurable change. Five interleaved rounds per side on one host, tag 1.4.5 at
+6.6.6 against this tree at 6.6.20; medians:
+
+| Benchmark | 6.6.6 | 6.6.20 | Δ |
+|---|---:|---:|---:|
+| `pattern_bars` 1280x720 | 21.604 ms | 21.585 ms | noise |
+| `pattern_xor` 1280x720 | 18.694 ms | 18.704 ms | noise |
+| `fb_clear` 1280x720 | 949.448 µs | 954.041 µs | noise |
+| `fb_set` | 13 ns | 13 ns | none |
+| `kbd_diff` | 53 ns | 54 ns | noise |
+| `seat_can` | 9 ns | 9 ns | none |
+
+The two sides' ranges overlap on every row. `kbd_diff` spread 53–54 ns on 6.6.6 and 53–55 ns on 6.6.20.
+
 ### Fixed — aarch64 Linux: the fbdev arm used x86_64 syscall numbers
 
 - **Every fbdev present failed on aarch64 Linux.** `src/scanout.cyr` hardcoded `pwrite64` as 18,
@@ -30,12 +115,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `asm/unistd_64.h`) and cyrius's committed `tests/data/syscalls/{aarch64,x86_64}.tbl`. The native
   aarch64 numbers now issued (29, 56, 57, 67, 68) are not sources in the 6.6.6 ELF-aarch64 ESYSXLAT
   chain (read off a disassembled build), so they reach the kernel unrenumbered.
-- No consumer floor change: `sys_ioctl` has been in the stdlib since cyrius 6.5.36, and
-  `dist/bhumi.deps` is unchanged, so aethersafha on 6.6.2 can take this.
+- No consumer floor change from this fix: `sys_ioctl` has been in the stdlib since cyrius 6.5.36, and
+  the fix left `dist/bhumi.deps` alone (1.4.6's regeneration under *Changed* is separate). aethersafha
+  was on 6.6.2 when this landed, and has since taken it on 6.6.11.
 - The arm's header comment no longer says it uses `memcpy`. Nothing in `src/` has called it since
   1.2.1 dropped the mmap row copy.
 
-### Testing
+### Testing — the aarch64 fix
 
 - `tests/bhumi.tcyr` gains two `scanout.cyr` groups, 325 → **337** assertions:
   - the pure table: 18 / 68 and 17 / 67, and -1 for an unknown table;
