@@ -5,6 +5,14 @@
 
 ## Version
 
+**1.5.0** (2026-11-06) — Toolchain **6.6.20 → 6.7.9**, and `lib/` re-synced to the 6.7.9 snapshot
+(`cyrius lib sync --full`, byte-identical, 113 files). No source or API change: `dist/bhumi.cyr` differs
+from 1.4.6 only in its version line and `dist/bhumi.deps` is unchanged, so a consumer can take it
+without moving its own pin; aethersafha still builds byte-identical against it at 6.6.11. ⛔ Until 6.7.3
+a lone `!` was silently dropped by the lexer, so `if (!ok)` meant `if (ok)`. bhumi has none (scanned), and
+no narrow typed pointers, so 6.7.x's silent value changes do not reach it. 337/337 on x86_64 and aarch64,
+sizes hold (`--agnos` +16 B), and the benches show no measurable change.
+
 **1.4.6** (2026-11-06) — Toolchain **6.6.6 → 6.6.20**, and `lib/` re-synced to the 6.6.20 snapshot
 (`cyrius lib sync --full`, byte-identical, 113 files). No source change. `dist/bhumi.cyr` gains only
 6.6.18's `# Requires` block, and `dist/bhumi.deps` goes **10 → 3** leaves (`alloc`, `syscalls`,
@@ -75,12 +83,12 @@ lags its own repo by five versions is read as current by the next session; refre
 
 ## Toolchain
 
-- **Cyrius pin**: `6.6.20` (in `cyrius.cyml [package].cyrius`). The `cyrius` driver dispatches to the
+- **Cyrius pin**: `6.7.9` (in `cyrius.cyml [package].cyrius`). The `cyrius` driver dispatches to the
   pin inside this repo, whatever `~/.cyrius/current` says.
   ⚠ Was recorded here as `6.3.34` while the manifest said `6.5.13` and `cycc` was `6.5.20` — three
   different answers to one question. **Read the manifest, not this line**, and re-sync both at a cut.
   ⚠ It then said `6.5.20` through two more bumps, while the manifest reached `6.6.2`.
-- `cyrius lib sync --full` is required after a pin bump (113-file snapshot at 6.6.20), and it runs
+- `cyrius lib sync --full` is required after a pin bump (113-file snapshot at 6.7.9), and it runs
   BEFORE `deps` / `build`. It also rewrites `cyrius.lock` (since 6.6.17), which is tracked as in the
   sibling repos.
   ⛔ **Skipping it is silent in CI.** 1.4.2 and 1.4.4 did, and twelve folds fell behind the pinned
@@ -187,7 +195,7 @@ DRM/KMS as a second backend, evdev input, and a Linux seat notion — is tracked
 
 - `tests/bhumi.tcyr` — primary suite: smoke + `output` / `pattern` / `scanout` /
   `input` / `kbscan` / `ptrscan` / `seat` / `backend` + the Linux fbdev arm's pure half + edge cases
-  (**337 assertions** at 1.4.6, passes on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
+  (**337 assertions** at 1.5.0, passes on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
   with a real fb** — on Linux that writes to the physical display; the suite asserts the seat gate
   predicate instead, and a before/after `dd` of `/dev/fb0` confirms `cyrius test` leaves it
   byte-identical. Source-includes `src/main.cyr` (see

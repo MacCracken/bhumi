@@ -4,6 +4,85 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-06
+
+A minor bump with no source change and no API change. `dist/bhumi.cyr` differs from 1.4.6 only in its
+version line and `dist/bhumi.deps` is unchanged, so a consumer can take it without moving its own pin.
+
+### Changed
+
+- **Toolchain `6.6.20` → `6.7.9`**, which crosses into cyrius's 6.7 language minor (real traits, and
+  more below). `src/`, `programs/`, `tests/` and `fuzz/` are untouched.
+- **`lib/` re-synced to the 6.7.9 stdlib** (`cyrius lib sync --full`) and verified byte-identical to
+  the installed snapshot: 113 files, 67 changed and none new. `cyrius.lock` is re-locked with it. The
+  folded distlibs move to the tags the 6.7.9 snapshot carries:
+
+  | Lib | 1.4.6 | 1.5.0 |
+  |---|---|---|
+  | sigil | 3.13.10 | 3.13.11 |
+  | sankoch | 2.8.1 | 2.8.3 |
+  | patra | 1.15.2 | 1.16.0 |
+  | sakshi | 2.5.7 | 2.5.8 |
+  | sandhi | 1.10.8 | 1.10.9 |
+  | bayan | 1.5.12 | 1.5.13 |
+  | mabda | 4.1.7 | 4.2.0 |
+  | yukti | 2.3.15 | 2.3.16 |
+  | niyama | 1.0.13 | 1.1.0 |
+  | ganita | 1.2.14 | 1.2.15 |
+  | vani | 1.2.9 | 1.2.10 |
+  | yantra | 1.0.8 | 1.0.10 |
+
+### Testing
+
+- At 6.7.9: `cyrius test` **337/337** (unchanged) and `cyrius test --aarch64` (qemu-aarch64)
+  **337/337**, `cyrius fuzz` passes, `distlib --check` is current, `scripts/api-surface.sh` finds all
+  71 functions and 16 constants, `cyrius deps --verify` reports 113 verified and 0 failed, and
+  `diff -r lib ~/.cyrius/versions/6.7.9/lib` prints nothing. All six programs build for Linux and for
+  `--aarch64`, and the five CI programs for `--agnos`, with no warnings. `smoke` runs on x86_64 and
+  under qemu-aarch64, and `seat-demo` on x86_64. `cyrius fmt --check` is clean.
+- **6.7.x's silent changes were checked against the code**, because a clean compile cannot show them:
+  - ⛔ Until 6.7.3 the lexer dropped a lone `!`, so `if (!ok)` compiled as `if (ok)`, and from 6.7.3 it
+    means what it says. A scan of bhumi's sources and bundle (19 files, strings and comments masked)
+    finds **0** lone `!` and 83 `!=`, so no condition here inverts.
+  - 6.7.8's `*p` through a narrow `*T` now reads and writes at the element's width. bhumi has no narrow
+    typed pointers, slices or `bool` sites, so that, the signed-slice change and 6.7.3's checked `bool`
+    writes do not reach it.
+  - The newly reserved `trait`, `const`, `true`, `false`, `do` and `dyn` are not identifiers here.
+  - `lib/fnptr.cyr`, one of the bundle's three leaves, changes `fncall8`'s stack order (6.7.6) and adds
+    a cx arm. bhumi calls only `fncall4`.
+- **The aarch64 fix was re-proven at this pin.** The suite built with 6.7.9 and run under
+  `qemu-aarch64 -strace` shows `pwrite64(4, …, 4, 8) = 4`, `pread64(4, …, 4, 8) = 4` and
+  `ioctl(3, FBIOGET_VSCREENINFO, …) = 0`.
+- **The bundle stands alone.** A program that includes only `dist/bhumi.cyr`, with `[deps].stdlib`
+  empty, builds for x86_64, aarch64 and agnos, and passes a pixel round trip on x86_64 and under
+  qemu-aarch64. The agnos build was not run.
+- **aethersafha takes it unchanged.** On a scratch copy at its own 6.6.11 pin, with 1.5.0 resolved
+  through its `path` dep, the x86_64 binary is **byte-identical** to the one built from tag 1.4.5
+  (4,288,584 B), and `cyrius test` passes 33/33 files with the same per-file results. Its `--agnos`
+  build compiles and is identical to its build against 1.4.6. ⚠ Older consumer pins were not tested.
+- ⚠ `cyrius audit` still exits 1 with the same two findings: 56 undocumented public fns and 5 lint
+  warnings. Neither is a CI gate here.
+- Binaries hold: x86_64 and aarch64 sizes are unchanged, and `--agnos` grows 16 B. With
+  `CYRIUS_DCE=1`, `backend-demo` stays 44,160 B (host) and goes 34,816 → 34,832 B (`--agnos`).
+
+### Performance
+
+Toolchain-only, with no measurable change. Twenty interleaved rounds per side on one host, tag 1.4.6
+at 6.6.20 against this tree at 6.7.9; medians:
+
+| Benchmark | 6.6.20 | 6.7.9 | Δ |
+|---|---:|---:|---:|
+| `pattern_bars` 1280x720 | 21.050 ms | 21.028 ms | noise |
+| `pattern_xor` 1280x720 | 18.158 ms | 18.191 ms | noise |
+| `fb_clear` 1280x720 | 927.993 µs | 926.732 µs | noise |
+| `fb_set` | 12 ns | 12 ns | none |
+| `kbd_diff` | 53 ns | 53 ns | none |
+| `seat_can` | 9 ns | 9 ns | none |
+
+The first five rounds put `fb_clear` at +1.8%, so the run was extended: at twenty it is −0.1%, and
+6.7.9 was the slower side in exactly 10 of the 20 pairs. ⚠ Five rounds cannot resolve a 2% change on
+this row.
+
 ## [1.4.6] - 2026-11-06
 
 ⚠ **In code, this is tag `1.4.5` plus a toolchain move.** That tag sits on `21ca348`, the same commit
