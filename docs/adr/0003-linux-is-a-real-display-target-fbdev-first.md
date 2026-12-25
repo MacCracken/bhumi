@@ -3,6 +3,10 @@
 **Status**: Accepted
 **Date**: 2026-08-12
 
+> **How the pixels are written changed one release later.** 1.2.1 replaced the `MAP_SHARED` mapping
+> described below with `pwrite`, because a store into the mapping never reaches the screen on a driver
+> whose fbdev is a shadow buffer. The decision, fbdev first and DRM/KMS second, is unchanged.
+
 ## Context
 
 bhumi shipped 1.0.0 → 1.1.5 as an agnos-only platform backend. Two committed documents said so:

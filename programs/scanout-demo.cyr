@@ -1,16 +1,17 @@
 # scanout-demo — the M1 acceptance artifact: a known test pattern reaching the
 # framebuffer end-to-end. On agnos it queries the display geometry, draws
 # SMPTE-style color bars sized to the screen, and blits them out — a human (or
-# QEMU) sees the bars. Off agnos it still builds and draws (present is a no-op),
-# so it doubles as a host smoke of the whole output path.
+# QEMU) sees the bars. On Linux it does the same through /dev/fb0, if the user may
+# write to it: run it from a bare VT, because it paints over whatever is on screen.
+# With no framebuffer it still draws in memory, a smoke of the output path.
 #
 # Build (agnos): cyrius build --agnos programs/scanout-demo.cyr build/scanout-demo
 # Run on a real or QEMU agnos target; the console shows color bars.
 
 include "src/main.cyr"
 
-# Fallback geometry when there is no queryable framebuffer (non-agnos host, or
-# the agnos framebuffer isn't up yet).
+# Fallback geometry when there is no queryable framebuffer (macOS and Windows, or
+# one that is absent, not permitted or not up yet).
 var DEMO_FALLBACK_W = 1280;
 var DEMO_FALLBACK_H = 720;
 
@@ -47,7 +48,7 @@ fn main() {
         println("scanout-demo: presented SMPTE bars to the framebuffer");
         return 0;
     }
-    println("scanout-demo: pattern drawn; present unavailable (non-agnos host / no framebuffer)");
+    println("scanout-demo: pattern drawn; present unavailable (no framebuffer)");
     return 0;
 }
 

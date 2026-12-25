@@ -47,15 +47,15 @@ bhumi key events.
 no PS/2 and never will. bhumi models input as **USB HID usage codes** (page 0x07)
 and derives press/release by diffing successive HID keyboard reports (reports are
 state-based). The kernel drains the xHCI USB-HID ring to ring-3 via **`kbscan`#42**.
-There is **no mouse/pointer/HID-pointer syscall** in any snapshot (surface tops
-at agnos 1.51.0), so **pointer motion is deferred** until the kernel lands one —
-not stubbed with a fabricated ABI. v0.3.0 is keyboard-only.
+At v0.3.0 there was **no mouse/pointer/HID-pointer syscall** in any snapshot (the
+surface topped at agnos 1.51.0), so that release is keyboard-only: pointer motion
+waited for the kernel rather than being stubbed with a fabricated ABI.
 
 Shipped: the HID-decode half (normalized key-event model + `bhumi_kbd_diff`), the
 `kbscan`#42 drain seam (`bhumi_input_poll` / `_process` / `_init`, cross-target —
 the `--agnos` binary emits `syscall` #42), the `input-demo` acceptance artifact,
-and fuzz coverage of the report decoder. Deferred: **pointer input**, once the
-agnos kernel lands a pointer/HID-pointer syscall.
+and fuzz coverage of the report decoder. **Pointer input**, deferred here, shipped in
+v1.1.4 once agnos 1.56.42 had `ptrscan`#98 (`src/ptrscan.cyr`), and the wheel in v1.4.3.
 
 ### M3 — Seat: native device-access gate (v0.4.0) — ✅ shipped 2026-07-02
 
@@ -73,9 +73,9 @@ hook.
 Shipped: the seat + capability model and the gate (`bhumi_seat_can`,
 `bhumi_seat_present` / `_poll`, `bhumi_seat_handoff`), the `BhumiSeatMgr`
 single-active registry, the `seat-demo` acceptance artifact, and fuzz over the
-gate invariants. Deferred: the optional sigil Ed25519 verify hook (the reserved
-`BHUMI_CAP_SIG` slot), if the threat model ever requires bhumi to independently
-authenticate a capability's origin.
+gate invariants. The optional Ed25519 verify hook (the `BHUMI_CAP_SIG` slot),
+deferred here, shipped in v0.5.1 as `bhumi_cap_verify`: the caller supplies the
+verifier, and `tests/sigil/` checks it against sigil's.
 
 ### M4 — Assembled backend (v0.5.0) — ✅ shipped 2026-07-02
 
@@ -110,11 +110,11 @@ bhumi (first downstream consumer green). Removes the `bhumi_scaffold_ok` sentine
 - **DRM/KMS with dumb buffers**, as a second backend behind the same `bhumi_backend_*` interface.
   ADR 0003 defers rather than rejects it: it needs buffer-lifetime and page-flip semantics the current
   two-function seam cannot express. Until it lands, fbdev is single-buffered and a slow frame can tear.
-- **Linux input** — `_bhumi_kbscan` / `_bhumi_ptrscan` over evdev (`/dev/input/event*`). ⛔ Two things a
-  reader will otherwise get wrong: it needs the `input` group (an operator action, not a code change),
-  and **the scancode table does not transfer wholesale** — Linux `KEY_*` base codes are AT/XT Set-1 make
-  codes so the base plane maps directly, but `_bhumi_set1_ext_to_hid` (`src/kbscan.cyr`) is keyed on
-  **0xE0-prefixed** codes, which evdev never emits. Arrows, RCtrl/RAlt/Meta, Home/End/PgUp/PgDn and
-  Insert/Delete all need a second table.
+- **Linux input, what is left.** The keyboard shipped in 1.3.0, the pointer (motion and buttons) in 1.4.0
+  and the extended keys in 1.4.1, over evdev (`/dev/input/event*`). ⛔ It needs the `input` group, an
+  operator action and not a code change. Two gaps remain, neither waiting on anything outside this repo:
+  - the **wheel**: bhumi reports it on agnos since 1.4.3, but the Linux drain folds `REL_X` / `REL_Y` only;
+  - **unplugging**: a node that disappears is never closed, so it keeps its place among the 8 that can
+    be open, and one that comes back under the same number is not opened again.
 - **A seat concept for Linux** — DRM master / VT switching. Not needed for fbdev from a bare VT; it
   becomes real with DRM/KMS. See [ADR 0002](../adr/0002-seat-lean-capability-enforcer.md).

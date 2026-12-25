@@ -1,8 +1,8 @@
 # input-demo — the M2 acceptance artifact: keystrokes surfacing as bhumi events.
-# On agnos it polls the USB HID keyboard via kbscan#42, diffs HID reports into
-# normalized key events, and prints each one (Esc quits). Off agnos there is no
-# keyboard, so it explains itself and exits — doubling as a host smoke of the
-# input pipeline.
+# On agnos it polls the keyboard via kbscan#42, decodes the scancodes to normalized
+# key events, and prints each one (Esc quits). The live loop is agnos-only: elsewhere
+# it polls once, prints the count and exits, a host smoke of the input pipeline.
+# On Linux that poll really opens /dev/input/event* (needs the `input` group).
 #
 # Build (agnos): cyrius build --agnos programs/input-demo.cyr build/input-demo
 # Run on a real or QEMU agnos target and type; each key prints down/up + usage.
@@ -13,6 +13,7 @@ include "src/main.cyr"
 fn _emit(s): i64 { return print(s, strlen(s)); }
 
 #ifdef CYRIUS_TARGET_AGNOS
+# The live loop: one line for each key edge, until Esc.
 fn main() {
     alloc_init();
     println("input-demo: press keys - Esc quits");
@@ -41,15 +42,15 @@ fn main() {
 #endif
 
 #ifndef CYRIUS_TARGET_AGNOS
+# Everywhere else: one poll and its count.
 fn main() {
     alloc_init();
-    println("input-demo: no keyboard on a non-agnos host - kbscan#42 is agnos-only.");
-    println("input-demo: build --agnos and run on agnos to watch key events.");
+    println("input-demo: one poll, then exit - the live key loop is in the --agnos build.");
     var prev[8];
     bhumi_input_init(&prev);
     var evs[64];
     print_num(bhumi_input_poll(&prev, &evs, 8));
-    println(" events from a host poll (expected 0)");
+    println(" events from one host poll (0 unless a key arrived during it)");
     return 0;
 }
 #endif

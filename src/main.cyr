@@ -11,10 +11,13 @@
 #
 #   Linux backend            →  bhumi module          →  agnos surface
 #   ------------------------    --------------------     ----------------------
-#   DRM/KMS (libdrm)         →  src/output.cyr        →  agnodrm → kernel blit#39 / FB
-#   libinput / evdev         →  src/input.cyr         →  kernel hid_poll input events
+#   DRM/KMS (libdrm)         →  src/output.cyr        →  kernel fbinfo#38 / blit#39
+#   libinput / evdev         →  src/input.cyr         →  kernel kbscan#42 / ptrscan#98
 #   logind session/seat      →  src/seat.cyr          →  native seat (sigil/kavach gate)
 #   (assembled backend)      →  src/backend.cyr       →  the handle aethersafha instantiates
+#
+# On Linux, a real target since 1.2.0 (ADR 0003), the same seams reach /dev/fb0 and
+# /dev/input/event*. macOS and Windows answer "no device".
 #
 # DELIBERATELY NOT HERE
 # ---------------------
@@ -31,10 +34,10 @@
 
 # --- module include chain (uncomment as each module lands) ---
 include "src/output.cyr"       # pixels-out: software framebuffer (BhumiFb)
-include "src/scanout.cyr"      # kernel handoff: agnos fbinfo#38 / blit#39 (cross-target)
+include "src/scanout.cyr"      # kernel handoff: agnos fbinfo#38 / blit#39, Linux fbdev
 include "src/pattern.cyr"      # bring-up test patterns (color bars, XOR) over a BhumiFb
 include "src/input.cyr"        # events-in: USB HID keyboard report decode
-include "src/kbscan.cyr"       # kernel drain: agnos kbscan#42 -> HID reports (cross-target)
-include "src/ptrscan.cyr"      # kernel drain: agnos ptrscan#98 -> merged pointer sample
+include "src/kbscan.cyr"       # keyboard drain: agnos kbscan#42 (Set-1 scancodes), Linux evdev
+include "src/ptrscan.cyr"      # pointer drain: agnos ptrscan#98 (one merged sample), Linux evdev
 include "src/seat.cyr"         # sovereign seat: capability-gated device access (sigil/kavach)
 include "src/backend.cyr"      # the assembled handle aethersafha instantiates (open/poll/present)

@@ -227,7 +227,7 @@ fn _bhumi_kblit(src, w, h, dstxy): i64 { return sys_blit(src, w, h, dstxy); }
 # --- Linux fbdev arm (ADR 0003) ----------------------------------------------------------------
 #
 # ⭐ WHY fbdev IS NOT A COMPROMISE HERE: this seam is ALREADY fbdev-shaped. agnos `#38 fbinfo` is
-# `FBIOGET_VSCREENINFO` and agnos `#39 blit` is an mmap + row copy, so the Linux arm is a 1:1 fit
+# `FBIOGET_VSCREENINFO` and agnos `#39 blit` is a row copy, so the Linux arm is a 1:1 fit
 # against the two functions above and the whole portable half of this module is reused unchanged.
 # DRM/KMS with dumb buffers is the durable answer and is a SECOND backend behind this same
 # interface — it needs buffer-lifetime and page-flip semantics that these two functions cannot
@@ -257,8 +257,8 @@ var BHUMI_LX_O_RDWR   = 2;
 # 6.5.38+). Nothing routes 18, so every aarch64 present ran lookup_dcookie, got ENOSYS and failed
 # (traced under `qemu-aarch64 -strace`). ⇒ The ioctl goes through `sys_ioctl`, whose stdlib peer picks
 # 16 or 29. pwrite64 has no stdlib name, so it comes from `_bhumi_lx_nr_pwrite64(BHUMI_LX_ABI)` above.
-# ⚠ Neither can leak onto agnos, where 16 is `kill`: agnos defines no `sys_ioctl`, and this arm
-# never compiles there.
+# ⚠ Neither can leak onto agnos, where 16 is `kill`: this arm never compiles there, and agnos's own
+# `sys_ioctl` answers -38 without a syscall.
 # fbdev ABI. `fb_var_screeninfo` is 160 bytes; `red`/`green`/`blue` are `struct fb_bitfield`
 # {u32 offset, u32 length, u32 msb_right} at +32 / +44 / +56.
 var BHUMI_LX_FBIOGET_VSCREENINFO = 0x4600;
@@ -267,7 +267,7 @@ var BHUMI_LX_VSI_RED_OFF  = 32;
 var BHUMI_LX_VSI_BLUE_OFF = 56;
 
 var _bhumi_lx_fd    = 0;                  # open /dev/fb0 descriptor; 0 = not opened yet
-var _bhumi_lx_len   = 0;                  # mapped length in bytes (pitch * height)
+var _bhumi_lx_len   = 0;                  # framebuffer length in bytes (pitch * height)
 var _bhumi_lx_pitch = 0;                  # REAL framebuffer stride in bytes — may exceed w*4
 var _bhumi_lx_w     = 0;
 var _bhumi_lx_h     = 0;
@@ -306,7 +306,7 @@ fn _bhumi_lx_pxfmt(fd): i64 {
       load32(&vsi + BHUMI_LX_VSI_BLUE_OFF));
 }
 
-# Open + map /dev/fb0 once, caching geometry. -> 0 on success, -1 otherwise. Idempotent, and
+# Open /dev/fb0 once, caching geometry. -> 0 on success, -1 otherwise. Idempotent, and
 # latches failure so a headless box (CI) pays one failed open per process, not one per frame.
 fn _bhumi_lx_open(): i64 {
     if (_bhumi_lx_fd != 0) { return 0; }
@@ -438,9 +438,10 @@ fn bhumi_fbinfo_present(info): i64  { return load32(info + BHUMI_FBINFO_FLAGS) &
 # ================================================================
 
 # Query framebuffer geometry into `info` (a buffer of >= BHUMI_FBINFO_SIZE
-# bytes). Returns bytes written (24) on success, or -1 if `info` is null, on a
-# non-agnos host, or when the kernel framebuffer is unavailable. On success,
-# read fields with the bhumi_fbinfo_* accessors.
+# bytes). Returns bytes written (24) on success, or -1 if `info` is null, on
+# macOS and Windows, or when no framebuffer is available (on Linux that includes
+# one that is not 32bpp or not readable and writable). On success, read fields
+# with the bhumi_fbinfo_* accessors.
 # _bhumi_fbinfo_rc(rc) — map the kernel's return onto this module's published contract.
 # Pure and free of `#ifdef` ON PURPOSE: it is the exact half of the bug below that a host can test,
 # and the half a burn should never have had to find.
@@ -484,9 +485,10 @@ fn bhumi_output_format_ok(info): i64 {
 
 # Scan out framebuffer `fb` to the display at the top-left origin, unscaled.
 # dstxy = 0 -> x=0, y=0, scale=0 (kernel treats 0 as 1x). Returns 0 on success,
-# or -1 if `fb` is null or there is no framebuffer to scan out (non-agnos host,
-# or the agnos framebuffer is not up). Performs a raw 32bpp copy with no
-# conversion — verify byte order with bhumi_output_format_ok() first.
+# or -1 if `fb` is null or there is no framebuffer to scan out (as for
+# bhumi_output_query). On agnos and Linux this writes to the real display.
+# Performs a raw 32bpp copy with no conversion — verify byte order with
+# bhumi_output_format_ok() first.
 fn bhumi_output_present(fb): i64 {
     if (fb == 0) { return 0 - 1; }
     return _bhumi_kblit(bhumi_fb_pixels(fb), bhumi_fb_width(fb), bhumi_fb_height(fb), 0);

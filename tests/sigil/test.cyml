@@ -1,0 +1,4 @@
+# sigil is for this directory's tests only. bhumi itself carries no crypto
+# (docs/adr/0002-seat-lean-capability-enforcer.md), and its bundle does not name sigil.
+[test]
+stdlib = ["sigil"]

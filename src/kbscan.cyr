@@ -16,9 +16,9 @@
 # input.cyr (bhumi_kbd_diff + the BHUMI_HID_* layout), which precedes it in the
 # include chain and the [lib].modules bundle order.
 
-# Bytes drained per poll — a multiple of BHUMI_HID_REPORT_SIZE (8) so whole
-# reports always land. The stack buffer in bhumi_input_poll mirrors this size.
-var BHUMI_INPUT_DRAIN_MAX = 64;   # up to 8 buffered reports per poll
+# Set-1 scancode bytes the agnos arm drains per poll. The stack buffer in
+# bhumi_input_poll mirrors this size.
+var BHUMI_INPUT_DRAIN_MAX = 64;
 
 # ================================================================
 # Kernel seam — the ONLY target-specific code. Exactly one branch compiles.
@@ -36,20 +36,19 @@ fn _bhumi_kbscan(buf, max): i64 { return 0; }
 #endif
 
 #ifdef CYRIUS_TARGET_LINUX
-# --- Linux evdev keyboard (M6-B4) ------------------------------------------------------------------
+# --- Linux evdev keyboard + pointer ----------------------------------------------------------------
 #
-# ⭐ THE CODE MAPPING IS FREE, WHICH IS WHY THIS IS SMALL. Linux `KEY_*` base codes ARE AT/XT Set-1
+# ⭐ THE BASE PLANE IS FREE, WHICH IS WHY THIS IS SMALL. Linux `KEY_*` base codes ARE AT/XT Set-1
 # make codes — `KEY_ESC` is 1, `KEY_Q` is 0x10 — so `_bhumi_set1_to_hid` below already translates them
 # to HID usages with no second table and no new vocabulary.
-# ⛔ THE EXTENDED PLANE IS **NOT** COVERED and must not be assumed: `_bhumi_set1_ext_to_hid` is keyed
-# on **0xE0-prefixed** Set-1 codes, and **evdev never emits a 0xE0 prefix** — it gives flat codes
-# (KEY_UP is 103, not E0 48). Arrows, RCtrl/RAlt/Meta, Home/End/PgUp/PgDn and Insert/Delete therefore
-# fall out here as unmapped and are dropped. A second table keyed on evdev's own numbers is the fix.
+# ⛔ THE EXTENDED PLANE IS NOT FREE: `_bhumi_set1_ext_to_hid` is keyed on **0xE0-prefixed** Set-1
+# codes, and **evdev never emits a 0xE0 prefix** — it gives flat codes (KEY_UP is 103, not E0 48).
+# Arrows, RCtrl/RAlt/Meta, Home/End/PgUp/PgDn and Insert/Delete go through `_bhumi_evdev_ext_to_hid`
+# instead (since 1.4.1), which is keyed on evdev's own numbers.
 #
 # ⚠ NO CAPABILITY PROBE. The obvious design opens each node and asks `EVIOCGBIT` whether it is a
 # keyboard; that needs an ioctl and a bitmask struct. Opening every node and keeping only `EV_KEY`
-# records gets the same result with no ioctl — a mouse simply contributes nothing until we want its
-# buttons, at which point they arrive on the same records for free.
+# records gets the same result with no ioctl — and a mouse's buttons arrive on the same records.
 # ⚠ Reading evdev does not consume from other readers: each open gets its own copy, so this cannot
 # steal keystrokes from a shell sharing the console.
 
@@ -297,9 +296,9 @@ fn bhumi_input_init(prev): i64 {
 
 # Process `n` drained bytes at `raw` as a sequence of whole 8-byte HID reports,
 # diffing each against `prev` (updated in place to the last report seen) into key
-# events at `out` (up to `max_ev`). Returns the event count. Pure — the
-# host-testable core of bhumi_input_poll. A trailing partial report (n not a
-# multiple of 8) is left unprocessed.
+# events at `out` (up to `max_ev`). Returns the event count. Pure; for a caller
+# with a source of HID reports, since no arm of bhumi_input_poll has one. A
+# trailing partial report (n not a multiple of 8) is left unprocessed.
 fn bhumi_input_process(prev, raw, n, out, max_ev): i64 {
     var w = 0;
     var off = 0;
@@ -437,17 +436,19 @@ fn bhumi_scancode_process(raw, n, out, max_ev): i64 {
 }
 
 # Drain pending keyboard input and emit normalized key events. `prev` is the
-# caller's held HID report (init with bhumi_input_init; used only on the HID
-# host path). `out` receives up to `max_ev` packed events; returns the count.
-# On agnos, kbscan#42 yields raw Set-1 scancodes -> bhumi_scancode_process
-# (prev unused). On a non-agnos host there is no keyboard (kbscan stub = 0), so
-# this returns 0. Nothing pending -> 0.
+# caller's held HID report (init with bhumi_input_init); no arm reads it any more,
+# see below. `out` receives up to `max_ev` packed events; returns the count.
+# On agnos, kbscan#42 yields raw Set-1 scancodes -> bhumi_scancode_process. On
+# Linux the events come from the evdev drain above, which needs read access to
+# /dev/input/event* (the `input` group); without it this returns 0. macOS and
+# Windows have no keyboard here and return 0. Nothing pending -> 0.
 # ⭐ FOUR FLAT ARMS SINCE 1.3.0, same shape as `src/scanout.cyr`'s seam and for the same reason: a
 # `#ifndef CYRIUS_TARGET_AGNOS` arm also matches Linux, so a Linux arm cannot be added beside it
 # without two definitions of one function. cycc predefines exactly one of AGNOS/LINUX/MACOS/WIN.
 # ⚠ `prev` is used only by the HID-diff path, which is now nobody's — it is kept in the signature
 # because it is public API and a consumer's `bhumi_input_init(prev)` buffer is harmless.
 #ifdef CYRIUS_TARGET_AGNOS
+# agnos: one kbscan#42 drain, decoded as Set-1.
 fn bhumi_input_poll(prev, out, max_ev): i64 {
     var raw[64];   # == BHUMI_INPUT_DRAIN_MAX
     var n = _bhumi_kbscan(&raw, BHUMI_INPUT_DRAIN_MAX);
@@ -457,13 +458,16 @@ fn bhumi_input_poll(prev, out, max_ev): i64 {
 #endif
 
 #ifdef CYRIUS_TARGET_LINUX
+# Linux: evdev, through the drain the pointer shares.
 fn bhumi_input_poll(prev, out, max_ev): i64 { return _bhumi_lx_kbd_poll(out, max_ev); }
 #endif
 
 #ifdef CYRIUS_TARGET_MACOS
+# macOS: no keyboard here.
 fn bhumi_input_poll(prev, out, max_ev): i64 { return 0; }
 #endif
 
 #ifdef CYRIUS_TARGET_WIN
+# Windows: no keyboard here.
 fn bhumi_input_poll(prev, out, max_ev): i64 { return 0; }
 #endif

@@ -4,6 +4,107 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-24
+
+No code of the library changed. `dist/bhumi.cyr` differs from 1.5.1 in comments and its version line, and
+`dist/bhumi.deps` is unchanged, so a consumer can take it without moving its own pin.
+
+### Changed
+
+- **Toolchain `6.7.18` → `6.7.24`.**
+- **`lib/` re-synced to the 6.7.24 stdlib** (`cyrius lib sync --full`) and verified byte-identical to the
+  installed snapshot: 124 files, 11 of them new and 92 of the other 113 changed. `cyrius.lock` is
+  re-locked with it. The folded distlibs move with the snapshot:
+
+  | Lib | 1.5.1 | 1.5.2 |
+  |---|---|---|
+  | sigil | 3.13.15 | 3.14.9 |
+  | sankoch | 2.8.9 | 2.10.2 |
+  | patra | 1.16.6 | 1.17.3 |
+  | sakshi | 2.5.10 | 2.7.1 |
+  | sandhi | 1.13.7 | 1.14.10 |
+  | bayan | 1.11.1 | 1.11.7 (and `bayan-pdf`, a file of its own now) |
+  | yukti | 2.3.18 | 2.5.1 |
+  | yantra | 1.0.11 | 1.3.1 |
+  | mabda | 4.2.0 | 4.5.4 |
+  | niyama | 1.1.0 | 1.2.3 |
+  | ganita | 1.2.15 | 1.5.1 |
+  | vani | 1.2.10 | 1.3.2 |
+
+  Nothing in bhumi's library or programs includes any of them. The new test below includes sigil.
+- **The API gate covers the pointer.** `scripts/api-surface.sh` and `docs/api.md` list 84 functions and
+  23 constants, up from 71 and 16. The 13 functions and 7 constants had all shipped by 1.4.3 without being
+  added, so the gate would not have noticed one removed or renamed. `docs/api.md` still said that pointer
+  input waits for a kernel syscall.
+- `input-demo`, `scanout-demo` and `fbdev-probe` print corrected messages. `input-demo` told Linux users
+  that there is no keyboard off agnos, which has not been true since 1.3.0.
+
+### Added
+
+- **`tests/sigil/cap_verify.tcyr`**: `bhumi_cap_verify` with sigil's own `ed25519_verify`. The main suite
+  uses a stand-in that ignores the message, so it could not see whether bhumi passes the right bytes and
+  length: with the length changed to 31, or the message left as zeros, its 337 assertions still pass, and
+  the new test fails. sigil is brought in for that directory only (`tests/sigil/test.cyml`); the library
+  carries no crypto, as before.
+
+### Fixed
+
+- **CI and the release workflow download the toolchain installer, then run it.** They piped `curl` into
+  `sh`, which exits 0 on an empty script when the download fails.
+- **The tests, the benchmarks and the fuzz harness exit through `SYS_EXIT`** instead of a literal 60,
+  which is `winsize` on agnos. So does the fuzz harness when a property fails.
+- **The main suite builds for agnos.** It named a function that only the Linux arm has; that group is now
+  behind `#ifdef CYRIUS_TARGET_LINUX`.
+- **Statements that were no longer true**, in the README, `docs/`, the comments and `CLAUDE.md`:
+  - The roadmap listed Linux input as not built, pointer input as waiting for the kernel, and the
+    signature hook as deferred. They shipped in 1.3.0 to 1.4.1, 1.1.4 and 0.5.1. What is left on Linux is
+    named instead: the wheel, and closing a device that was unplugged.
+  - `docs/api.md` said that Linux scans out through `mmap` (it is `pwrite` since 1.2.1) and that
+    `bhumi_input_poll` answers 0 off agnos. ADR 0002 and ADR 0003 carry a note on what changed after them.
+  - `docs/architecture/001` said that `cyrius test` makes a `[lib]` module's functions visible without an
+    include. It does not, at 6.7.18 or 6.7.24: functions and constants both need it.
+  - The README, `CLAUDE.md` and the getting-started guide said that `cyrius test` runs `tests/*.tcyr`. It
+    runs every `.tcyr` under `tests/`, subfolders included, and so the new test too.
+  - `CLAUDE.md` named the compiler `cc5` (it is `cycc`) and gave `var buf[N]` as N bytes everywhere (at
+    module scope it is N 8-byte slots).
+
+### Testing
+
+- At 6.7.24: `cyrius test` passes 337 assertions in the main suite, as at 6.7.18, and 11 in the new one,
+  on x86_64 and under qemu-aarch64. The 337 include 5 that need a `/dev/fb0` the user can open; without
+  one, as in CI, the main suite has 332 at either toolchain. `cyrius fuzz` passes, also with `--poison`.
+  `distlib --check` is current, `cyrius deps --locked` is clean and `diff -r` against the installed
+  snapshot prints nothing. All six programs build for Linux and `--aarch64` and the five CI programs for
+  `--agnos`, with no warnings.
+- The agnos builds of the main suite (304 assertions, without the Linux-only ones), of the new test, of
+  the fuzz harness and of four of the programs were run under mirshi, which emulates the agnos syscalls on
+  Linux and has no framebuffer. They were not run on an agnos kernel.
+- A program with only `dist/bhumi.cyr` and an empty `[deps].stdlib` builds and passes a pixel round trip
+  on x86_64, under qemu-aarch64, and as an agnos build under mirshi.
+- aethersafha 0.18.3 takes it unchanged: its x86_64 and agnos binaries are byte-identical to the ones built
+  with 1.5.1, and its 39 test files pass.
+- `cyrius audit` still exits 1 with the same two findings, 56 undocumented public functions and 5 lint
+  warnings. Neither is a CI gate here.
+
+### Performance
+
+The toolchain made every row faster. User-space instructions and cycles for one operation, x86_64, loop
+included, lowest of 9 alternating runs of the same loop: 1.5.1 at 6.7.18 against this tree at 6.7.24. The
+host was busy, so cycles were counted and not time.
+
+| Benchmark | instructions, 6.7.18 | 6.7.24 | cycles, 6.7.18 | 6.7.24 | Δ cycles |
+|---|---:|---:|---:|---:|---:|
+| `pattern_bars` 1280x720 | 305.0 M | 167.7 M | 124.1 M | 74.6 M | −40% |
+| `pattern_xor` 1280x720 | 251.6 M | 145.6 M | 106.6 M | 64.9 M | −39% |
+| `fb_clear` 1280x720 | 21.2 M | 15.7 M | 5.96 M | 4.67 M | −22% |
+| `fb_set` | 198 | 103 | 78.6 | 46.3 | −41% |
+| `kbd_diff` | 1,279 | 757 | 399 | 292 | −27% |
+| `seat_can` | 143 | 74 | 53.9 | 31.7 | −41% |
+
+`backend-demo` shrinks from 150,680 to 130,296 B on x86_64, 157,856 to 138,360 B on agnos and 203,840 to
+199,928 B on aarch64. With `CYRIUS_DCE=1` it goes from 44,184 to 29,688 B on x86_64 and from 39,072 to
+25,304 B on agnos.
+
 ## [1.5.1] - 2026-11-06
 
 No source change and no API change. `dist/bhumi.cyr` differs from 1.5.0 only in its version line and

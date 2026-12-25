@@ -19,8 +19,8 @@
 # Pixel format contract (XRGB8888, the DRM primary-plane default):
 #   32 bits per pixel, stored little-endian, so a packed value
 #   0x00RRGGBB lands in memory as bytes [BB, GG, RR, 00]. The packing is
-#   defined in exactly one place (bhumi_xrgb) so re-targeting the byte
-#   order for the real agnodrm mode surface is a one-function change.
+#   defined in exactly one place (bhumi_xrgb), so re-targeting the byte
+#   order is a one-function change.
 #
 # Flat domain module: no stdlib includes here (they live in src/main.cyr
 # and cyrius.cyml [deps.stdlib]) so `cyrius distlib` concatenates cleanly.
@@ -28,13 +28,10 @@
 # ================================================================
 # Pixel format
 #
-# NOTE for consumers/tests: naming any constant below (or the layout
-# offsets) requires SOURCE-including this module — via `include
-# "src/main.cyr"` in-tree, or the flat `dist/bhumi.cyr` bundle. Under
-# `cyrius test`, [lib].modules are auto-injected and *linked*, which
-# exposes bhumi's functions as global symbols but NOT its module-level
-# enum/var constants. Functions resolve with no include; constants do
-# not. (See docs/architecture.)
+# NOTE for consumers/tests: using anything below, function or constant,
+# requires this module's source — via `include "src/main.cyr"` in-tree,
+# or the flat `dist/bhumi.cyr` bundle. `cyrius test` does not add the
+# [lib].modules on its own. (See docs/architecture.)
 # ================================================================
 
 enum BhumiPixelFormat {

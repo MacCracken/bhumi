@@ -29,8 +29,8 @@ fn _fz_mod(n): i64 {
 }
 
 fn _fz_fail(msg): i64 {
-    syscall(1, 2, msg, strlen(msg));
-    syscall(60, 1);
+    sys_write(2, msg, strlen(msg));
+    syscall(SYS_EXIT, 1);
     return 1;
 }
 
@@ -255,4 +255,4 @@ fn main(): i64 {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

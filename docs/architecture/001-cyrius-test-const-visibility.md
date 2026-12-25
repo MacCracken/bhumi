@@ -1,43 +1,38 @@
-# 001 — `cyrius test` links [lib].modules: functions are global, constants are not
+# 001 — `cyrius test` does not add `[lib] modules`: a test includes `src/main.cyr`
 
-A test (`.tcyr`) or any consumer that wants to **name a constant** defined in
-a bhumi domain module (`src/output.cyr`, ...) by identifier must
-**source-include** the module — in-tree via `include "src/main.cyr"`, or
-externally via the flat `dist/bhumi.cyr` bundle. Functions need no include;
-constants do.
+A test (`.tcyr`), benchmark (`.bcyr`) or fuzz harness (`.fcyr`) that uses anything of bhumi's,
+**function or constant**, must include the source: `include "src/main.cyr"` in this repo,
+`include "dist/bhumi.cyr"` (or a `[deps.bhumi]` entry) outside it.
 
 ## Why (the non-obvious part)
 
-`cyrius test` auto-injects the `[lib].modules` listed in `cyrius.cyml` and
-**links** them into the test binary. Linking exposes each module's **functions**
-as global symbols — so `bhumi_xrgb(...)`, `bhumi_fb_new(...)`, and the rest
-resolve in a `.tcyr` with *no* `include` at all. But a module's top-level
-`enum` and `var` **constants are not exported by the link step** — they are only
-visible to a compilation unit that has the module's *source* in scope.
+`cyrius.cyml` lists the domain modules under `[lib] modules`, which looks as if every verb knew them.
+Only `cyrius distlib` reads that key: it is the concatenation order of the bundle. `cyrius test`,
+`cyrius bench` and `cyrius fuzz` add the `[deps] stdlib` leaves and nothing of the project's own.
 
-The scaffold test (`tests/bhumi.tcyr`) originally used only stdlib functions
-(`assert`, `test_group`, ...), all auto-included via `cyrius.cyml [deps.stdlib]`,
-and never named a module constant — so it carried no `include` line and passed.
-The first time it referenced `BHUMI_FMT_XRGB8888` (an `enum` member in
-`output.cyr`), the compiler reported it `undefined` even though the sibling
-`bhumi_fb_*` **functions** from the same file resolved fine. The fix was not in
-`output.cyr` — it was the missing `include "src/main.cyr"` at the top of the
-test. (Sibling `darshana`'s test works for exactly this reason: it
-source-includes `src/main.cyr` and so can name its `TIO_*` constants.)
+Without the include, both kinds of name are errors. Measured at cyrius 6.7.18 and 6.7.24, with a test
+of one line each:
 
-## What this is NOT
+```
+error:<source>:3:15: undefined variable 'BHUMI_FBINFO_SIZE' (missing include or enum?)
+```
 
-Not "enums don't cross include boundaries." A `var`/`enum` constant crosses a
-nested source-include fine (test → `src/main.cyr` → `src/output.cyr`) — verified.
-The distinction is **link vs. source**: the link path (`cyrius test`'s
-`[lib].modules` auto-injection) carries functions but not constants; a source
-include carries both.
+```
+warning: undefined function 'bhumi_xrgb' (reachable call site)
+error: refusing to emit binary with 1 reachable undefined function(s)
+```
+
+## What this note used to say
+
+Until 1.5.2 it said that `cyrius test` links `[lib] modules`, so that functions need no include and only
+constants do. That does not hold at either toolchain above, and the file's name still carries it. The
+advice was right for the wrong reason: every test here has the include.
 
 ## Consequences
 
-- Every `.tcyr` that names a bhumi constant begins with `include "src/main.cyr"`.
-- External consumers `include "dist/bhumi.cyr"` (the flat bundle is all source),
-  so they see functions and constants both — this invariant does not bite them.
-- Choosing `enum` vs top-level `var` for a public constant is a style call, not a
-  visibility one: neither is reachable across the link path without a source
-  include, and both are reachable with one.
+- Every `.tcyr`, `.bcyr` and `.fcyr` begins with `include "src/main.cyr"`.
+- `enum` or top-level `var` for a public constant is a style call. Both are visible with the include
+  and neither is without it.
+- Since cyrius 6.7.6 the manifest has a key that does what `[lib] modules` seems to:
+  `[test] modules = ["src/main.cyr"]` compiles that file before every test, benchmark and fuzz harness.
+  bhumi keeps the include, which says in the file what the file needs.

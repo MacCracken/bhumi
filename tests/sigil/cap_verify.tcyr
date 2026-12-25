@@ -1,0 +1,73 @@
+# bhumi_cap_verify with sigil's real Ed25519 verifier.
+#
+# bhumi carries no crypto: the caller hands in the verifier (ADR 0002). The main suite uses a
+# stand-in that ignores the message, so it cannot see whether bhumi passes the right bytes, the
+# right length or the arguments in sigil's order. This file can. The issuer's message is written
+# out by hand here, never taken from bhumi_cap_signed_bytes, so the 32-byte layout is checked
+# from outside.
+
+include "src/main.cyr"
+
+# What an issuer signs: subject | devices | expiry | issuer, four u64 LE.
+fn _issuer_message(out, subject, devices, expiry, issuer): i64 {
+    store64(out, subject);
+    store64(out + 8, devices);
+    store64(out + 16, expiry);
+    store64(out + 24, issuer);
+    return 32;
+}
+
+# A key pair from a seed whose 32 bytes are all `b`.
+fn _keypair_of(b, sk, pk): i64 {
+    var seed[32];
+    memset(&seed, b, 32);
+    return ed25519_keypair(&seed, sk, pk);
+}
+
+# A capability the issuer signed, then each way it can be wrong.
+fn main(): i64 {
+    alloc_init();
+    var sk[64];
+    var pk[32];
+    var other_sk[64];
+    var other_pk[32];
+    assert_eq(_keypair_of(0x11, &sk, &pk), 0, "issuer key pair");
+    assert_eq(_keypair_of(0x22, &other_sk, &other_pk), 0, "another key pair");
+
+    var devices = BHUMI_DEV_OUTPUT | BHUMI_DEV_INPUT | BHUMI_DEV_POINTER;
+    var msg[32];
+    var sig[64];
+    var n = _issuer_message(&msg, 42, devices, 1893456000, 9);
+    assert_eq(ed25519_sign(&sk, &msg, n, &sig), 0, "the issuer signs");
+
+    test_group("bhumi_cap_verify with sigil's ed25519_verify");
+    var cap = bhumi_cap_new(42, devices, 1893456000, 9);
+    assert_eq(bhumi_cap_verify(cap, &ed25519_verify, &pk), 0, "no signature attached");
+    bhumi_cap_set_sig(cap, &sig);
+    assert_eq(bhumi_cap_verify(cap, &ed25519_verify, &pk), 1, "the issuer's signature");
+    assert_eq(bhumi_cap_verify(cap, &ed25519_verify, &other_pk), 0, "another issuer's key");
+
+    # Every authenticated field is covered: a capability that differs in one is refused.
+    test_group("a capability altered after it was signed");
+    var c1 = bhumi_cap_new(43, devices, 1893456000, 9);
+    bhumi_cap_set_sig(c1, &sig);
+    assert_eq(bhumi_cap_verify(c1, &ed25519_verify, &pk), 0, "another subject");
+    var c2 = bhumi_cap_new(42, BHUMI_DEV_OUTPUT, 1893456000, 9);
+    bhumi_cap_set_sig(c2, &sig);
+    assert_eq(bhumi_cap_verify(c2, &ed25519_verify, &pk), 0, "other devices");
+    var c3 = bhumi_cap_new(42, devices, 0, 9);
+    bhumi_cap_set_sig(c3, &sig);
+    assert_eq(bhumi_cap_verify(c3, &ed25519_verify, &pk), 0, "an expiry removed");
+    var c4 = bhumi_cap_new(42, devices, 1893456000, 10);
+    bhumi_cap_set_sig(c4, &sig);
+    assert_eq(bhumi_cap_verify(c4, &ed25519_verify, &pk), 0, "another issuer");
+
+    # One flipped bit in the signature.
+    store8(&sig, load8(&sig) ^ 1);
+    assert_eq(bhumi_cap_verify(cap, &ed25519_verify, &pk), 0, "a damaged signature");
+
+    return assert_summary();
+}
+
+var exit_code = main();
+syscall(SYS_EXIT, exit_code);

@@ -1,16 +1,18 @@
 # fbdev-probe — prove the Linux fbdev scanout arm reaches the REAL framebuffer (ADR 0003).
 #
-# ⛔⛔ WHY THIS EXISTS, AND WHY THE OBVIOUS VERSION OF IT IS WORTHLESS. The tempting probe is: blit a
-# sentinel, then read it back through bhumi's own mmap and compare. **That passes even when the
-# backend is completely broken.** If `_bhumi_lx_open` had mapped `/dev/fb0` with MAP_PRIVATE — the
+# ⛔⛔ WHY THIS EXISTS, AND WHY THE OBVIOUS VERSION OF IT IS WORTHLESS. It was written for 1.2.0, which
+# mapped the framebuffer; since 1.2.1 the arm writes with `pwrite` and maps nothing. The tempting probe
+# was: blit a sentinel, then read it back through bhumi's own mmap and compare. **That passes even when
+# the backend is completely broken.** If `_bhumi_lx_open` had mapped `/dev/fb0` with MAP_PRIVATE — the
 # single most likely mistake here, and the one the cyrius stdlib's own `mmap_file_rw` would have
 # made — the write lands in a private copy-on-write page, the readback reads that same private page,
 # every assertion passes, and **nothing ever appears on the screen**. A readback through the
 # instrument under test cannot see the defect the instrument has.
 #
-# ⇒ The oracle here is EXTERNAL: after presenting through bhumi's mmap, the sentinel is read back
-# through a **separate `open()` + `pread()`** of /dev/fb0. That path shares no page tables with the
-# mapping, so it observes what the device actually holds. MAP_PRIVATE fails it; MAP_SHARED passes.
+# ⇒ The oracle here is EXTERNAL: after presenting through bhumi, the sentinel is read back through a
+# **separate `open()` + `pread()`** of /dev/fb0. That path shares nothing with the arm's own descriptor.
+# ⚠ It cannot see a shadow buffer that never reaches the screen (the 1.2.0 fault, found in QEMU): a
+# second descriptor reads the same shadow.
 # [[feedback_oracle_must_test_external_invariant]]
 #
 # ⚠ It is also POLITE: it saves the 8x8 top-left corner first and restores it afterwards, so running
@@ -24,7 +26,7 @@
 #   0  PASS: geometry queried, sentinel observed through an independent fd, corner restored
 #   1  no framebuffer (absent /dev/fb0, wrong permissions, or not 32bpp) — NOT a failure of the arm
 #   2  geometry query failed
-#   3  the independent read did NOT see the sentinel  <- the MAP_PRIVATE / broken-blit signature
+#   3  the independent read did NOT see the sentinel  <- the broken-blit signature
 #   4  could not restore the saved corner (the screen is left dirty; say so loudly)
 
 include "src/main.cyr"
@@ -97,8 +99,8 @@ fn main(): i64 {
     if (bhumi_output_present(fb) != 0) { fbp_say("fbdev-probe: present refused\n"); return 3; }
 
     # --- THE ORACLE: read it back through an INDEPENDENT fd -------------------------------------
-    # Nothing here touches bhumi's mapping. A MAP_PRIVATE backend passes every other check in this
-    # file and fails exactly this one.
+    # Nothing here touches bhumi's descriptor. A blit that reports success and writes nowhere passes
+    # every other check in this file and fails exactly this one.
     var got = alloc(FBP_ROWB);
     var vfd = sys_open("/dev/fb0", FBP_O_RDONLY, 0);
     if (vfd < 0) { return 3; }
@@ -139,7 +141,7 @@ fn main(): i64 {
     fbp_say(" (mismatched "); fbp_num(bad); fbp_say(")\n");
 
     if (seen != (FBP_N * FBP_N)) {
-        fbp_say("fbdev-probe: FAIL -- the blit did not reach the device (MAP_PRIVATE? wrong pitch?)\n");
+        fbp_say("fbdev-probe: FAIL -- the blit did not reach the device (wrong pitch?)\n");
         return 3;
     }
     if (restored != FBP_N) {

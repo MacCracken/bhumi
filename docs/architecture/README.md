@@ -6,4 +6,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 
 ## Items
 
-- [001 — `cyrius test` links [lib].modules: functions are global, constants are not](001-cyrius-test-const-visibility.md)
+- [001 — `cyrius test` does not add `[lib] modules`: a test includes `src/main.cyr`](001-cyrius-test-const-visibility.md)

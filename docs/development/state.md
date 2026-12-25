@@ -5,6 +5,15 @@
 
 ## Version
 
+**1.5.2** (2026-12-24) — Toolchain **6.7.18 → 6.7.24**, and `lib/` re-synced to the 6.7.24 snapshot
+(`cyrius lib sync --full`, byte-identical, 124 files, 11 of them new). No code of the library changed:
+`dist/bhumi.cyr` differs from 1.5.1 in comments and its version line and `dist/bhumi.deps` is unchanged;
+aethersafha 0.18.3 builds byte-identical against it. The suite grows a second file, `tests/sigil/`, which
+runs `bhumi_cap_verify` against sigil's real Ed25519 verifier. The API gate and `docs/api.md` now cover the
+pointer surface (84 functions, 23 constants). CI downloads the toolchain installer before it runs it.
+Statements that had outlived the Linux and pointer work were corrected across the repo. The benchmarks
+take 22 to 41 % fewer cycles than at 6.7.18, all of it from the toolchain.
+
 **1.5.1** (2026-11-06) — Toolchain **6.7.9 → 6.7.18**, and `lib/` re-synced to the 6.7.18 snapshot
 (`cyrius lib sync --full`, byte-identical, 113 files; all 12 folds match their sibling repos' newest
 tags). No source or API change: `dist/bhumi.cyr` differs from 1.5.0 only in its version line and
@@ -93,12 +102,12 @@ lags its own repo by five versions is read as current by the next session; refre
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (in `cyrius.cyml [package].cyrius`). The `cyrius` driver dispatches to the
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius`). The `cyrius` driver dispatches to the
   pin inside this repo, whatever `~/.cyrius/current` says.
   ⚠ Was recorded here as `6.3.34` while the manifest said `6.5.13` and `cycc` was `6.5.20` — three
   different answers to one question. **Read the manifest, not this line**, and re-sync both at a cut.
   ⚠ It then said `6.5.20` through two more bumps, while the manifest reached `6.6.2`.
-- `cyrius lib sync --full` is required after a pin bump (113-file snapshot at 6.7.18), and it runs
+- `cyrius lib sync --full` is required after a pin bump (124-file snapshot at 6.7.24), and it runs
   BEFORE `deps` / `build`. It also rewrites `cyrius.lock` (since 6.6.17), which is tracked as in the
   sibling repos.
   ⛔ **Skipping it is silent in CI.** 1.4.2 and 1.4.4 did, and twelve folds fell behind the pinned
@@ -107,7 +116,7 @@ lags its own repo by five versions is read as current by the next session; refre
 - `cyrius distlib --all` follows it. ⚠ CI runs `cyrius distlib` but never `--check`, so a stale
   committed bundle does not fail there; run `cyrius distlib --check` by hand at a cut.
 - **`[deps].stdlib` is unchanged by the Linux arm** — `sys_open`/`sys_read`/`sys_close`/`sys_ioctl`
-  come from `syscalls`, already declared. `pwrite64` has no stdlib name, so its per-arch number comes
+  come from `syscalls`, already declared. `pwrite64` has no stdlib name (checked at 6.7.24), so its per-arch number comes
   from `src/scanout.cyr`'s pure `_bhumi_lx_nr_pwrite64` table. ⛔ `lib/mmap.cyr` is deliberately NOT
   used: its `mmap_file_rw` passes **MAP_PRIVATE**, which on a framebuffer writes to a copy-on-write
   page and displays nothing while reporting success.
@@ -145,7 +154,8 @@ lags its own repo by five versions is read as current by the next session; refre
   SMPTE-style color bars and a grayscale XOR gradient — the "known test pattern"
   of the M1 acceptance gate.
 - `programs/scanout-demo.cyr` — **M1 acceptance artifact.** Queries geometry
-  (720p fallback off-agnos), draws bars, presents. Runs on real/QEMU agnos.
+  (720p fallback without a framebuffer), draws bars, presents. Runs on real/QEMU agnos, and paints
+  over the screen on Linux when `/dev/fb0` is writable.
 - `src/input.cyr` — **M2.** Events-in: a normalized key-event model over **USB
   HID usage codes** (page 0x07) + `bhumi_kbd_diff`, which diffs 8-byte HID boot
   keyboard reports into press/release events (release derived from report state).
@@ -159,8 +169,8 @@ lags its own repo by five versions is read as current by the next session; refre
   the pointer — both arrive on the same evdev fds and a read consumes. macOS/Windows return 0.
   Cross-target verified: the `--agnos` binary emits `syscall` `eax=42`.
 - `programs/input-demo.cyr` — **M2 acceptance artifact.** Polls the keyboard and
-  prints each key (down/up + HID usage; Esc quits) on agnos; explanatory pass
-  off-agnos.
+  prints each key (down/up + HID usage; Esc quits) on agnos; elsewhere it polls once
+  and prints the count.
 - `src/seat.cyr` — **M3.** Sovereign device-access gate (logind/DRM-master
   replacement): `BhumiCap` (subject/devices/expiry/issuer) + `BhumiSeat`
   (id/active/cap) + `BhumiSeatMgr` (single-active registry). Device ops route
@@ -174,7 +184,8 @@ lags its own repo by five versions is read as current by the next session; refre
   following the foreground across hand-offs; background seats DENIED. Portable.
 - `src/backend.cyr` — **M4.** The assembled `BhumiBackend` handle aethersafha
   instantiates: `bhumi_backend_open(cap, w, h)` folds a primary framebuffer +
-  input cursor + owned foreground seat; `bhumi_backend_fb` / `_poll` / `_present`
+  owned foreground seat + the held HID report that `bhumi_input_poll` takes (no arm
+  reads it since 1.3.0); `bhumi_backend_fb` / `_poll` / `_present`
   / `_activate` / `_deactivate` are the gated frame-loop API. (The M0
   `bhumi_scaffold_ok` sentinel is removed — backend.cyr is the real surface.)
 - `programs/backend-demo.cyr` — **M4 acceptance artifact.** aethersafha stand-in:
@@ -195,21 +206,25 @@ that already worked. Retained in the past tense so it is not re-derived as a lim
 
 **v1.0 reached** — all six criteria met (see [roadmap.md](roadmap.md)): frozen API, test coverage,
 benchmarks, security audit, complete CHANGELOG, and a live consumer. Post-1.0 work is request-driven:
-~~pointer input~~ (shipped 1.1.4), the optional sigil verify path if the threat model requires it, and
-multi-seat orchestration beyond the single seat.
+~~pointer input~~ (shipped 1.1.4), ~~the optional sigil verify path~~ (shipped 0.5.1 as `bhumi_cap_verify`),
+and multi-seat orchestration beyond the single seat.
 ⭐ **Post-1.1 the charter changed**: Linux is a display target (1.2.0, ADR 0003). Remaining Linux work —
-DRM/KMS as a second backend, evdev input, and a Linux seat notion — is tracked in
+DRM/KMS as a second backend, the wheel and unplugging over evdev, and a Linux seat notion — is tracked in
 [roadmap.md](roadmap.md) under *In scope, not yet built*.
 
 ## Tests
 
 - `tests/bhumi.tcyr` — primary suite: smoke + `output` / `pattern` / `scanout` /
   `input` / `kbscan` / `ptrscan` / `seat` / `backend` + the Linux fbdev arm's pure half + edge cases
-  (**337 assertions** at 1.5.1, passes on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
+  (**337 assertions** at 1.5.2 where `/dev/fb0` can be opened, **332** where it cannot, CI included; passes
+  on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
   with a real fb** — on Linux that writes to the physical display; the suite asserts the seat gate
   predicate instead, and a before/after `dd` of `/dev/fb0` confirms `cyrius test` leaves it
   byte-identical. Source-includes `src/main.cyr` (see
   [architecture 001](../architecture/001-cyrius-test-const-visibility.md)).
+- `tests/sigil/cap_verify.tcyr` — `bhumi_cap_verify` with sigil's own `ed25519_verify` (11 assertions). Its
+  `test.cyml` brings sigil in for that directory only; the library and its bundle still carry no crypto.
+- `tests/bhumi.tcyr` also builds with `cyrius build --agnos` since 1.5.2. CI does not build or run it there.
 - `fuzz/bhumi.fcyr` — property fuzz over the public output + input surface
   (`cyrius fuzz`); holds to 200k+ iterations.
 - `tests/bhumi.bcyr` — benchmarks: 720p color-bars / XOR full-frame paint
@@ -231,8 +246,8 @@ by `cyrius distlib`. The other seven serve the in-tree programs, tests and bench
 
 ## Consumers
 
-**aethersafha 0.17.7** (compositor; takes bhumi **tag 1.4.5** via `[deps.bhumi]` → `dist/bhumi.cyr`, on
-its own cyrius pin 6.6.11; was recorded here as 0.1.0, then 0.13.1, then 0.16.25) — wired: instantiates bhumi as its platform
+**aethersafha 0.18.3** (compositor; takes bhumi **tag 1.5.1** via `[deps.bhumi]` → `dist/bhumi.cyr`, on
+its own cyrius pin 6.7.24) — wired: instantiates bhumi as its platform
 backend (output/input/seat) via `bhumi_backend_open` and drives a frame loop
 through the single handle. The first live downstream consumer; closed the last
 v1.0 criterion.

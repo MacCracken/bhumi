@@ -4,8 +4,9 @@
 # then loops: poll input -> render a test pattern -> present — all through one
 # handle, all gated by the seat. Finally it shows a backgrounded frame denied.
 #
-# On agnos the loop reads the real keyboard and scans out; on a host there is no
-# device, so poll returns 0 and present returns -1, but the assembled path runs.
+# On agnos and Linux the loop reads the real keyboard and scans out, so on Linux it
+# paints over the screen when /dev/fb0 is writable. Without a device poll returns 0
+# and present returns -1, but the assembled path runs.
 #
 # Build: cyrius build programs/backend-demo.cyr build/backend-demo   (or --agnos)
 
@@ -17,7 +18,7 @@ fn main() {
     alloc_init();
     var now = 1000;
 
-    # Display geometry: query on agnos, 720p fallback off-agnos.
+    # Display geometry: query it, 720p fallback when there is no framebuffer.
     var info[24];
     var w = 1280;
     var h = 720;
@@ -41,8 +42,8 @@ fn main() {
     var fb = bhumi_backend_fb(be);
     # ⛔⛔ FUNCTION-LOCAL `var X[N]` IS N **BYTES** IN CYRIUS, not N u64s. This read `var evs[32]` and then
     # authorised `bhumi_backend_poll` to write **32 EVENTS = 256 BYTES** into it — 224 bytes past the end,
-    # straight over `frame`, `fb`, `be`, `now` and the return address. It never fired on the host because
-    # the non-agnos `_bhumi_kbscan` arm returns 0 events, but CI cross-compiles this for agnos, where the
+    # straight over `frame`, `fb`, `be`, `now` and the return address. It never fired on the host, which
+    # had no keyboard arm then, but CI cross-compiles this for agnos, where the
     # very first poll drains the whole agnsh-prompt scancode backlog and writes well past four events.
     # ⇒ 256 BYTES for 32 events. [[feedback_cyrius_var_array_u64_units]]
     var evs[256];

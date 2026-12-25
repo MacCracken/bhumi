@@ -13,7 +13,7 @@
 # Every device op routes through the backend's OWNED seat, so a backgrounded
 # backend (VT-switched away) is denied at the gate — it cannot read input or
 # scan out. The caller supplies the display geometry (query it via
-# bhumi_output_query on agnos; a host/demo uses a fallback) and the capability
+# bhumi_output_query; fall back where it finds no display) and the capability
 # (issued by sigil / sandboxed by kavach — bhumi enforces, see ADR 0002).
 #
 # Single-seat by design (roadmap: one seat through v1.0). Multi-session
@@ -29,7 +29,7 @@
 #   +8   fb      BhumiFb*    — primary framebuffer, display-sized
 #   +16  width   display width  (pixels)
 #   +24  height  display height (pixels)
-#   +32  prev    embedded 8-byte HID previous-report cursor for the input diff
+#   +32  prev    embedded 8-byte HID report slot, handed to bhumi_input_poll (no poll arm reads it)
 # ================================================================
 
 enum BhumiBackendLayout {
@@ -42,7 +42,7 @@ enum BhumiBackendLayout {
 }
 
 # Open the assembled backend: a primary framebuffer sized width x height, an
-# owned FOREGROUND seat granted `cap`, and an input cursor. Returns the backend
+# owned FOREGROUND seat granted `cap`, and a zeroed report slot. Returns the backend
 # handle, or 0 on invalid dimensions / OOM.
 fn bhumi_backend_open(cap, width, height): i64 {
     if (cap == 0) { return 0; }   # no capability -> nothing to gate on; refuse

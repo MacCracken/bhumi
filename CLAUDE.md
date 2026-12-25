@@ -18,7 +18,7 @@
 
 ## Goal
 
-bhumi owns the **platform backend** for [aethersafha](https://github.com/MacCracken/aethersafha) — the userland layer that gives the compositor pixels-out (agnodrm → kernel `blit#39`), events-in (kernel `hid_poll`), and a native seat (sigil/kavach gate). It is the sovereign replacement for the Linux DRM/KMS + libinput + logind backend trio. It is **not** XWayland and **not** a client-compat bridge — hosting foreign app surfaces is [`mehman`](https://github.com/MacCracken/mehman)'s job. bhumi is *platform*, below the protocol; the Wayland client lifecycle stays in aethersafha.
+bhumi owns the **platform backend** for [aethersafha](https://github.com/MacCracken/aethersafha) — the userland layer that gives the compositor pixels-out (kernel `blit#39`), events-in (kernel `kbscan#42` / `ptrscan#98`), and a native seat (sigil/kavach gate). It is the sovereign replacement for the Linux DRM/KMS + libinput + logind backend trio. It is **not** XWayland and **not** a client-compat bridge — hosting foreign app surfaces is [`mehman`](https://github.com/MacCracken/mehman)'s job. bhumi is *platform*, below the protocol; the Wayland client lifecycle stays in aethersafha.
 
 ## Current State
 
@@ -35,9 +35,9 @@ Project was scaffolded with `cyrius init` (greenfield) or `cyrius port` (Rust �
 ## Quick Start
 
 ```sh
-cyrius deps                          # resolve sibling deps
+cyrius deps                          # resolve stdlib deps
 cyrius build programs/smoke.cyr build/bhumi-smoke
-cyrius test                          # run [build].test + tests/*.tcyr
+cyrius test                          # run every .tcyr under tests/
 ```
 
 ## Key Principles
@@ -46,9 +46,9 @@ cyrius test                          # run [build].test + tests/*.tcyr
 - Test after every change, not after the feature is "done"
 - ONE change at a time — never bundle unrelated changes
 - Research before implementation — check vidya / existing patterns
-- Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps and prepends includes
+- Build with `cyrius build`, not raw `cat file | cycc` — the manifest auto-resolves deps and prepends includes
 - Source files only need project includes — stdlib / external deps auto-resolve from `cyrius.cyml`
-- Every buffer declaration is a contract: `var buf[N]` = N **bytes**, not N entries
+- Every buffer declaration is a contract: inside a function `var buf[N]` = N **bytes**, not N entries; at module scope it is N 8-byte slots
 - `&&` / `||` short-circuit; mixed expressions require explicit parens
 
 ## Rules (Hard Constraints)

@@ -3,6 +3,11 @@
 **Status**: Accepted
 **Date**: 2026-07-02
 
+> **The signature hook described below as "unused today" shipped in 0.5.1**, as `bhumi_cap_verify`. The
+> caller supplies the Ed25519 verifier, so the decision stands: bhumi has no crypto and no dependency on
+> sigil, and the default gate still rests on possession. `tests/sigil/` checks the hook against sigil's
+> own `ed25519_verify`.
+
 ## Context
 
 M3 gives bhumi a sovereign seat/session model: exactly one seat is foreground,

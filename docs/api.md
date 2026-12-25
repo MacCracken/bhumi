@@ -1,14 +1,14 @@
 # bhumi Public API — frozen at v0.7.0
 
-The stable public surface: **71 functions + 16 semantic constants**, as counted and enforced by
-[`scripts/api-surface.sh`](../scripts/api-surface.sh) (`api-surface: OK — 71 functions + 16 constants`).
+The stable public surface: **84 functions + 23 semantic constants**, as counted and enforced by
+[`scripts/api-surface.sh`](../scripts/api-surface.sh) (`api-surface: OK — 84 functions + 23 constants`).
 ⚠ This line read "70 functions" while the gate enforced 71 — check it against the script's own output,
 not against the prose, because the script is what fails the build.
 Consume the library via the single-file bundle
 (`[deps.bhumi] modules = ["dist/bhumi.cyr"]`). This contract is machine-enforced
 against the bundle by [`scripts/api-surface.sh`](../scripts/api-surface.sh) in CI —
-removing or renaming any symbol here fails the build. Internal `_bhumi_*`
-functions and record-layout offset constants (`BHUMI_FB_WIDTH`, `BHUMI_CAP_SUBJECT`,
+removing or renaming any symbol here fails the build. Internal `_bhumi_*` and
+`bhumi__*` functions and record-layout offset constants (`BHUMI_FB_WIDTH`, `BHUMI_CAP_SUBJECT`,
 `BHUMI_BE_SEAT`, …) are **not** part of the contract; use the accessors.
 
 All functions return / take `i64`; pointers are `i64` addresses.
@@ -37,7 +37,7 @@ would have read to conclude there was no point calling it on a host.
 | target | `bhumi_output_query` / `bhumi_output_present` |
 |---|---|
 | **agnos** | `#38 fbinfo` / `#39 blit` |
-| **Linux** | sysfs geometry + one `FBIOGET_VSCREENINFO`; `mmap` of `/dev/fb0` + row copy. Needs a 32bpp fb and the `video` group; `-1` otherwise |
+| **Linux** | sysfs geometry + one `FBIOGET_VSCREENINFO`; `pwrite` to `/dev/fb0`. Needs a 32bpp fb and the `video` group; `-1` otherwise |
 | **macOS / Windows** | `-1` — deliberate, those platforms have their own desktops |
 
 ⛔ **`bhumi_output_present` has a VISIBLE SIDE EFFECT on Linux.** It writes to the physical display.
@@ -59,9 +59,27 @@ real path deliberately; it saves and restores the region it uses.
 ## Input — drain (`kbscan.cyr`)
 
 - `bhumi_input_init(prev)` — zero the caller's held HID report.
-- `bhumi_input_process(prev, raw, n, out, max_ev)` — decode drained HID reports; count.
+- `bhumi_input_process(prev, raw, n, out, max_ev)` — decode whole 8-byte HID reports, `n` bytes at `raw`; count. Pure/host-testable. No `bhumi_input_poll` arm calls it.
 - `bhumi_scancode_process(raw, n, out, max_ev)` — decode drained AT/XT Set-1 scancodes (agnos `kbscan`#42) into the same normalized key events; count. Pure/host-testable.
-- `bhumi_input_poll(prev, out, max_ev)` — drain (`kbscan`#42 on agnos) + decode; count (`0` off-agnos). On agnos it decodes Set-1 scancodes; on the host it decodes HID reports.
+- `bhumi_input_poll(prev, out, max_ev)` — drain + decode; count. agnos: `kbscan`#42, Set-1 scancodes. Linux: `/dev/input/event*`, which needs the `input` group (`0` without it). macOS / Windows: `0`. `prev` is no longer read.
+
+## Input — event kinds (`input.cyr`)
+
+`bhumi_seat_poll` and `bhumi_backend_poll` fill one array with key and pointer events. Pointer events
+come only to a capability that grants `BHUMI_DEV_POINTER`. A consumer that asks for them must check the
+kind first: `bhumi_key_usage` on a motion event reads as a key.
+
+- `bhumi_ev_kind(ev)` — `BHUMI_EV_KEY` (0), `BHUMI_EV_MOTION`, `BHUMI_EV_BUTTON` or `BHUMI_EV_SCROLL`.
+- `bhumi_ev_is_key(ev)` — `1` for a key event.
+- `bhumi_motion_event(dx, dy)`, read with `bhumi_motion_dx(ev)` / `bhumi_motion_dy(ev)` — relative motion, signed 24-bit; `dy` is positive downward.
+- `bhumi_button_event(buttons, seen)`, read with `bhumi_button_state(ev)` / `bhumi_button_seen(ev)` — bit 0 left, 1 right, 2 middle. `state` is the current level, `seen` every button that was down since the last read, so a click inside one frame is not lost.
+- `bhumi_scroll_event(wheel)`, read with `bhumi_scroll_delta(ev)` — signed 24-bit, positive away from the user.
+
+## Input — pointer (`ptrscan.cyr`)
+
+- `bhumi_pointer_poll(out, max_ev)` — drain + decode; count. agnos: `ptrscan`#98. Linux: the same evdev drain as the keyboard, without the wheel. macOS / Windows: `0`. Not gated: go through `bhumi_seat_poll` for that.
+- `bhumi_ptr_decode(rec, n, out, max_ev)` — decode one kernel record of `n` bytes; count. Pure/host-testable.
+- `bhumi_ptr_record_ok(n)` — `1` if a record of `n` bytes is usable (16 or more; the wheel needs 20).
 
 ## Seat — capability (`seat.cyr`)
 
@@ -106,11 +124,12 @@ real path deliberately; it saves and restores the region it uses.
 - **Input:** `BHUMI_HID_REPORT_SIZE`, `BHUMI_HID_KEY_MIN`, and the usage-page-0x07
   landmarks `BHUMI_HID_{A,ENTER,ESC,BSPACE,TAB,SPACE,RIGHT,LEFT,DOWN,UP}` +
   modifiers `BHUMI_HID_{LCTRL,LSHIFT,LALT,LGUI,RCTRL,RSHIFT,RALT,RGUI}`.
-- **Seat:** `BHUMI_DEV_OUTPUT`, `BHUMI_DEV_INPUT`, `BHUMI_SEAT_DENIED`,
+- **Events:** `BHUMI_EV_{KEY,MOTION,BUTTON,SCROLL}`, `BHUMI_PTR_RECORD`, `BHUMI_PTR_RECORD_MAX`.
+- **Seat:** `BHUMI_DEV_OUTPUT`, `BHUMI_DEV_INPUT`, `BHUMI_DEV_POINTER`, `BHUMI_SEAT_DENIED`,
   `BHUMI_CAP_MSG_SIZE`, `BHUMI_SEATMGR_MAX`.
 
 ## Stability
 
 Frozen at **v0.7.0**. Additions (new symbols) are backward-compatible and append
-to this list; removals or renames are breaking changes gated by CI. Deferred
-surface not yet present: pointer input (awaits a kernel pointer syscall).
+to this list; removals or renames are breaking changes gated by CI. The pointer
+surface shipped in 1.1.4 (the wheel in 1.4.3) and joined this list in 1.5.2.

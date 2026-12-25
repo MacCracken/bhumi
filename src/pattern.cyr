@@ -1,11 +1,10 @@
 # @public — bhumi output test patterns: deterministic pixels for bring-up.
 #
 # Diagnostic fills that render into a BhumiFb (src/output.cyr). These are
-# the "known test pattern" of M1's acceptance gate — the content that,
-# once the agnodrm → blit#39 scanout seam lands, gets pushed to a real
-# (or QEMU) framebuffer to prove the pixels-out path end-to-end. Until
-# then they are exercised entirely in userland against a software
-# framebuffer, with tests asserting exact pixels at known coordinates.
+# the "known test pattern" of M1's acceptance gate: programs/scanout-demo
+# pushes one to a real (or QEMU) framebuffer to prove the pixels-out path
+# end-to-end. The tests need no display; they assert exact pixels at known
+# coordinates of a software framebuffer.
 #
 # A solid fill is already bhumi_fb_clear(fb, pixel) — not duplicated here.
 #
