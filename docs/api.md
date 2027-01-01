@@ -61,7 +61,7 @@ real path deliberately; it saves and restores the region it uses.
 - `bhumi_input_init(prev)` — zero the caller's held HID report.
 - `bhumi_input_process(prev, raw, n, out, max_ev)` — decode whole 8-byte HID reports, `n` bytes at `raw`; count. Pure/host-testable. No `bhumi_input_poll` arm calls it.
 - `bhumi_scancode_process(raw, n, out, max_ev)` — decode drained AT/XT Set-1 scancodes (agnos `kbscan`#42) into the same normalized key events; count. Pure/host-testable.
-- `bhumi_input_poll(prev, out, max_ev)` — drain + decode; count. agnos: `kbscan`#42, Set-1 scancodes. Linux: `/dev/input/event*`, which needs the `input` group (`0` without it). macOS / Windows: `0`. `prev` is no longer read.
+- `bhumi_input_poll(prev, out, max_ev)` — drain + decode; count. agnos: `kbscan`#42, Set-1 scancodes; an `0xE0` that ends one drain is kept for the next (one keyboard for each process). Linux: `/dev/input/event*`, which needs the `input` group (`0` without it). macOS / Windows: `0`. `prev` is no longer read.
 
 ## Input — event kinds (`input.cyr`)
 

@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-31
+
+### Fixed
+
+- **The two Super keys were missing on agnos.** They come out of `bhumi_input_poll` as usages `0xE3` (left) and
+  `0xE7` (right), down and up, as they already did on Linux. The kernel sends them as `E0 5B` and `E0 5C` from
+  agnos 1.59.2; an older one sends nothing for them, and nothing changes there.
+- **An extended key that fell on the edge of a drain was lost on agnos.** Its `0xE0` and its code are two bytes,
+  and one `kbscan`#42 drain can end between them. The prefix was forgotten then, and the code read as a plain one
+  that is no key. It is kept for the next drain now. With an arrow that was a missing step; with Super it would be
+  a modifier that stays held.
+- The agnos arm of `bhumi_input_poll` takes no more bytes than it asked for, whatever count the kernel answers.
+
+No function joins or leaves the API. `dist/bhumi.deps` is unchanged, so a consumer can take it without moving its
+own pin. In QEMU, `programs/input-demo.cyr` on agnos 1.59.2 names both keys, alone and in a chord.
+
 ## [1.5.2] - 2026-12-24
 
 No code of the library changed. `dist/bhumi.cyr` differs from 1.5.1 in comments and its version line, and

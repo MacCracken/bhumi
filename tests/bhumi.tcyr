@@ -5,6 +5,16 @@
 # docs/architecture/001-cyrius-test-const-visibility.md).
 include "src/main.cyr"
 
+# One drain of up to 8 scancode bytes, `b` with the first in its low byte, as the agnos arm of bhumi_input_poll hands it
+# on: behind the byte that is kept free. -> the events, and the first of them in `kev`.
+fn _test_drain(b, n, kev): i64 {
+    var raw[16];
+    store8(&raw, 0x7F);   # what is left there from before: never decoded
+    store64(&raw + 1, b);
+    store64(kev, 0);
+    return _bhumi_scancode_drained(&raw, n, kev, 4);
+}
+
 # Stub Ed25519 verifier for the bhumi_cap_verify hook test — stands in for
 # sigil's ed25519_verify(pk, msg, msg_len, sig). "Valid" iff pubkey[0]==0xCD
 # and sig[0]==0xAB, so the test can drive good/bad key and good/bad signature.
@@ -665,6 +675,48 @@ fn main() {
     assert_eq(bhumi_scancode_process(&sc, 2, &kev, 4), 2, "Tab+F4 -> 2 events");
     assert_eq(bhumi_key_usage(load64(&kev)), 0x2B, "first event is Tab");
     assert_eq(bhumi_key_usage(load64(&kev + 8)), 0x3D, "second event is F4");
+
+    # Super is an extended key and a modifier. agnos sends E0 5B / E0 5C, and E0 DB / E0 DC when it is let go.
+    test_group("kbscan.cyr — Super, and a prefix on the edge of a drain");
+    store32(&sc, 0xDBE05BE0);
+    assert_eq(bhumi_scancode_process(&sc, 4, &kev, 4), 2, "E0 5B E0 DB -> 2 events");
+    assert_eq(load64(&kev), bhumi_key_event(1, 0xE3), "the left Super key goes down as 0xE3");
+    assert_eq(load64(&kev + 8), bhumi_key_event(0, 0xE3), "...and up");
+    store32(&sc, 0xDCE05CE0);
+    assert_eq(bhumi_scancode_process(&sc, 4, &kev, 4), 2, "E0 5C E0 DC -> 2 events");
+    assert_eq(load64(&kev), bhumi_key_event(1, 0xE7), "the right one goes down as 0xE7");
+    assert_eq(load64(&kev + 8), bhumi_key_event(0, 0xE7), "...and up");
+    store8(&sc, 0x5B); store8(&sc + 1, 0x5C);
+    assert_eq(bhumi_scancode_process(&sc, 2, &kev, 4), 0, "without the prefix 5B and 5C are no key");
+
+    assert_eq(_test_drain(0xDBE0, 2, &kev), 1, "a whole release in one drain");
+    assert_eq(load64(&kev), bhumi_key_event(0, 0xE3), "...is Super's");
+    assert_eq(_test_drain(0xE01E, 2, &kev), 1, "a drain that ends on a prefix gives the key before it");
+    assert_eq(load64(&kev), bhumi_key_event(1, 0x04), "...which is `a`");
+    assert_eq(_test_drain(0, 0, &kev), 0, "a drain with nothing in it gives nothing");
+    assert_eq(_test_drain(0x1EDB, 2, &kev), 2, "and the next one begins with the code of the prefix");
+    assert_eq(load64(&kev), bhumi_key_event(0, 0xE3), "...so Super is let go");
+    assert_eq(load64(&kev + 8), bhumi_key_event(1, 0x04), "the key behind it is a plain one");
+    assert_eq(_test_drain(0x48, 1, &kev), 0, "and so is the drain after that: 48 alone is no arrow");
+    assert_eq(_test_drain(0xE0, 1, &kev), 0, "a drain can be the prefix alone");
+    assert_eq(_test_drain(0x48, 1, &kev), 1, "...and the next one its code");
+    assert_eq(load64(&kev), bhumi_key_event(1, 0x52), "which is Up");
+    # A refused call answers below 0. It must neither read nor forget anything.
+    _test_drain(0xE0, 1, &kev);
+    assert_eq(_test_drain(0, 0 - 1, &kev), 0, "a drain that failed gives nothing");
+    assert_eq(_test_drain(0x5C, 1, &kev), 1, "...and the prefix is still there after it");
+    assert_eq(load64(&kev), bhumi_key_event(1, 0xE7), "for the right Super key");
+    # As many as the agnos arm takes at once: 64 bytes, the last a prefix, behind the byte kept free.
+    var full[72];
+    var fev: i64[64];
+    var at = 0;
+    while (at < 72) { store8(&full + at, 0x1E); at = at + 1; }
+    store8(&full + BHUMI_INPUT_DRAIN_MAX, 0xE0);
+    var got = _bhumi_scancode_drained(&full, BHUMI_INPUT_DRAIN_MAX, &fev, 64);
+    assert_eq(got, 63, "a full drain: 63 keys and a prefix");
+    store8(&full + 1, 0xDC);
+    assert_eq(_bhumi_scancode_drained(&full, 1, &fev, 64), 1, "...whose code is in the next");
+    assert_eq(load64(&fev), bhumi_key_event(0, 0xE7), "...the right Super key let go");
 
     # ================================================================
     # ptrscan.cyr — the pointer seam

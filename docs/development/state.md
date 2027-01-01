@@ -5,6 +5,12 @@
 
 ## Version
 
+**1.5.3** (2026-12-31) — Fixes for the keyboard on agnos: the two Super keys come through as `0xE3` and
+`0xE7` (the kernel sends them from 1.59.2), and an extended key whose `0xE0` ends one drain is no longer
+lost. No API change, `dist/bhumi.deps` unchanged, toolchain 6.7.24 as before. 362 + 11 assertions; nine
+faults put into the change one at a time all fail the suite. `input-demo` names both keys on agnos 1.59.2
+in QEMU; not on hardware yet.
+
 **1.5.2** (2026-12-24) — Toolchain **6.7.18 → 6.7.24**, and `lib/` re-synced to the 6.7.24 snapshot
 (`cyrius lib sync --full`, byte-identical, 124 files, 11 of them new). No code of the library changed:
 `dist/bhumi.cyr` differs from 1.5.1 in comments and its version line and `dist/bhumi.deps` is unchanged;
@@ -163,8 +169,10 @@ lags its own repo by five versions is read as current by the next session; refre
 - `src/kbscan.cyr` — **M2.** Kernel drain: `bhumi_input_poll`, four flat arms since 1.3.0. agnos
   drains `kbscan`#42, which delivers raw AT/XT Set-1 scancodes rather than HID reports, decoded by
   `bhumi_scancode_process` (1.1.0; the HID-report `bhumi_input_process` stays public, but no arm calls
-  it). **Linux arm since 1.3.0**: `/dev/input/event*` `EV_KEY` records through the same Set-1 base
-  table (evdev base codes ARE Set-1 make codes), plus `_bhumi_evdev_ext_to_hid` for the extended keys
+  it). An `0xE0` that ends one drain is kept for the next (`_bhumi_scancode_drained`), and `E0 5B` /
+  `E0 5C` are the two Super keys. **Linux arm since 1.3.0**: `/dev/input/event*` `EV_KEY` records
+  through the same Set-1 base table (evdev base codes ARE Set-1 make codes), plus
+  `_bhumi_evdev_ext_to_hid` for the extended keys
   (1.4.1); autorepeat is dropped. ⛔ Since 1.4.0 that arm's one drain, `_bhumi_lx_drain`, also folds
   the pointer — both arrive on the same evdev fds and a read consumes. macOS/Windows return 0.
   Cross-target verified: the `--agnos` binary emits `syscall` `eax=42`.
@@ -216,7 +224,7 @@ DRM/KMS as a second backend, the wheel and unplugging over evdev, and a Linux se
 
 - `tests/bhumi.tcyr` — primary suite: smoke + `output` / `pattern` / `scanout` /
   `input` / `kbscan` / `ptrscan` / `seat` / `backend` + the Linux fbdev arm's pure half + edge cases
-  (**337 assertions** at 1.5.2 where `/dev/fb0` can be opened, **332** where it cannot, CI included; passes
+  (**362 assertions** at 1.5.3 where `/dev/fb0` can be opened, **357** where it cannot, CI included; passes
   on `cyrius test` and `cyrius test --aarch64`). ⛔ **No test may call `bhumi_output_present`
   with a real fb** — on Linux that writes to the physical display; the suite asserts the seat gate
   predicate instead, and a before/after `dd` of `/dev/fb0` confirms `cyrius test` leaves it
